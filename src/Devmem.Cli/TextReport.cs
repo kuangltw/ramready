@@ -1,0 +1,44 @@
+using Devmem.Core;
+
+namespace Devmem.Cli;
+
+/// <summary>給人看的文字輸出；自動化請用 --json，文字格式不保證穩定。</summary>
+internal static class TextReport
+{
+    public static void Write(Envelope result, TextWriter output, TextWriter errors)
+    {
+        if (result.Error is { } error)
+        {
+            errors.WriteLine($"錯誤（{result.ExitCode} {error.Code}）：{error.Message}");
+            return;
+        }
+        if (result.DryRun == true) output.WriteLine("預覽模式：沒有執行回收，要執行請加上 --execute");
+        if (result.Samples is { Count: > 0 } samples) WriteSample(samples[^1], output);
+        if (result.Check is { } check)
+        {
+            if (check.AvailableOk is { } a) output.WriteLine($"可用記憶體：{(a ? "足夠" : "不足")}");
+            if (check.CommitOk is { } c) output.WriteLine($"認可空間：{(c ? "足夠" : "不足；回收無法解決，請關閉程式")}");
+        }
+        foreach (var target in result.Targets ?? [])
+        {
+            output.WriteLine($"{target.Name}（{target.Pid}）：{target.Result}，工作集 {Size(target.WorkingSetBeforeBytes)} → {Size(target.WorkingSetAfterBytes)}，私有 {Size(target.PrivateBeforeBytes)} → {Size(target.PrivateAfterBytes)}");
+        }
+        foreach (var delta in result.Deltas ?? [])
+        {
+            output.WriteLine($"{delta.OffsetSec,4} 秒後：可用 {Signed(delta.AvailableBytes)}，待命 {Signed(delta.StandbyBytes)}，已修改 {Signed(delta.ModifiedBytes)}，認可 {Signed(delta.CommitBytes)}");
+        }
+        if (result.OutputFile is { } file) output.WriteLine($"紀錄檔：{file}");
+        foreach (var warning in result.Warnings) errors.WriteLine($"注意：{warning}");
+    }
+
+    private static void WriteSample(MemorySample s, TextWriter output)
+    {
+        output.WriteLine($"記憶體使用率 {s.LoadPercent}%，可用 {Size(s.AvailableBytes)}／{Size(s.TotalBytes)}");
+        output.WriteLine($"認可 {Size(s.CommitBytes)}／{Size(s.CommitLimitBytes)}，待命 {Size(s.StandbyBytes)}，已修改 {Size(s.ModifiedBytes)}，壓縮 {Size(s.CompressionBytes)}");
+        foreach (var p in s.Processes ?? []) output.WriteLine($"  {p.Pid,7}  工作集 {ByteSize.Format(p.WorkingSetBytes),10}  私有 {ByteSize.Format(p.PrivateBytes),10}  {p.Name}");
+    }
+
+    private static string Size(ulong? bytes) => bytes is { } b ? ByteSize.Format(b) : "—";
+
+    private static string Signed(long? bytes) => bytes is { } b ? (b >= 0 ? "+" : "") + ByteSize.Format(b) : "—";
+}

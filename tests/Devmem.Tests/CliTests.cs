@@ -1,0 +1,88 @@
+using System.Text.Json;
+using Devmem.Cli;
+using Devmem.Core;
+
+namespace Devmem.Tests;
+
+public class CliTests
+{
+    private static (int Code, JsonElement Json) Run(params string[] args)
+    {
+        var output = new StringWriter();
+        var code = App.Run([.. args, "--json"], output, new StringWriter(), CancellationToken.None);
+        return (code, JsonDocument.Parse(output.ToString()).RootElement);
+    }
+
+    [Theory]
+    [InlineData("nope")]
+    [InlineData("status", "--topp", "3")]
+    [InlineData("status", "--top", "0")]
+    [InlineData("check")]
+    [InlineData("check", "--min-available", "16")]
+    [InlineData("check", "--min-available")]
+    [InlineData("reclaim", "--mechanism", "process-ws")]
+    [InlineData("reclaim", "--mechanism", "magic", "--process", "x")]
+    [InlineData("reclaim", "--mechanism", "process-ws", "--process", "x", "--execute", "--dry-run")]
+    public void 錯誤參數一律回傳_2_且輸出仍是_JSON(params string[] args)
+    {
+        var (code, json) = Run(args);
+        Assert.Equal(2, code);
+        Assert.Equal("InvalidArguments", json.GetProperty("error").GetProperty("code").GetString());
+    }
+
+    [Theory]
+    [InlineData("system-ws")]
+    [InlineData("file-cache")]
+    [InlineData("standby-low")]
+    [InlineData("standby-all")]
+    [InlineData("modified-flush")]
+    public void 全系統機制不提供(string mechanism) => Assert.Equal(10, Run("reclaim", "--mechanism", mechanism, "--process", "x", "--execute").Code);
+
+    [Fact]
+    public void 沒有參數時回傳_2() => Assert.Equal(2, App.Run([], new StringWriter(), new StringWriter(), default));
+
+    [Fact]
+    public void 狀態輸出包含版本與程序清單()
+    {
+        var (code, json) = Run("status", "--top", "3");
+        Assert.Equal(0, code);
+        Assert.Equal("1.0", json.GetProperty("schemaVersion").GetString());
+        Assert.Equal(3, json.GetProperty("samples")[0].GetProperty("processes").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("error").ValueKind);
+    }
+
+    [Fact]
+    public void 認可空間不足優先於可用不足()
+    {
+        var sample = new MemorySample { AvailableBytes = 10, CommitBytes = 95, CommitLimitBytes = 100 };
+        Assert.Equal(ExitCode.InsufficientCommit, App.Evaluate(sample, 20, 6).Code);
+        Assert.Equal(ExitCode.InsufficientAvailable, App.Evaluate(sample, 20, 5).Code);
+        Assert.Equal(ExitCode.Success, App.Evaluate(sample, 10, 5).Code);
+        Assert.Equal(ExitCode.InsufficientCommit, App.Evaluate(sample with { CommitBytes = 101 }, null, 1).Code);
+    }
+
+    [Fact]
+    public void 記錄檔每行都是_JSON_且不覆蓋既有檔案()
+    {
+        var folder = Directory.CreateTempSubdirectory("devmem-test");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "run.jsonl");
+            Assert.Equal(0, Run("record", "--duration", "2", "--out", path, "--process", Environment.ProcessId.ToString()).Code);
+            var lines = File.ReadAllLines(path);
+            Assert.Equal(3, lines.Length);
+            Assert.All(lines, l => JsonDocument.Parse(l));
+            Assert.Equal(1, JsonDocument.Parse(lines[2]).RootElement.GetProperty("processes").GetArrayLength());
+            Assert.Equal(20, Run("record", "--duration", "1", "--out", path).Code);
+            Assert.Equal(3, File.ReadAllLines(path).Length);
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void 結束代碼都在一個位元組內且不為_1() =>
+        Assert.All(Enum.GetValues<ExitCode>(), c => Assert.True((int)c is >= 0 and <= 255 and not 1));
+}

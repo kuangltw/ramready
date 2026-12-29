@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Devmem.Cli/Devmem.Cli.csproj" />
+    <Project Path="src/Devmem.Core/Devmem.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Devmem.Tests/Devmem.Tests.csproj" />
+    <Project Path="tests/Devmem.TestTarget/Devmem.TestTarget.csproj" />
+  </Folder>
+</Solution>
