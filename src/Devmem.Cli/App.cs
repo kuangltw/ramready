@@ -11,8 +11,13 @@ public static class App
 
     public static int Run(string[] args, TextWriter output, TextWriter errors, CancellationToken cancellation)
     {
+        if (args is ["--help"] or ["-h"] or ["help"])
+        {
+            output.WriteLine(Help);
+            return 0;
+        }
         var json = args.Contains("--json");
-        var name = args.Length > 0 ? args[0] : "";
+        var name = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : Options.Now;
         var frame = new Envelope
         {
             Command = name,
@@ -29,6 +34,8 @@ public static class App
             var options = new Options(args);
             result = options.Command switch
             {
+                Options.Now => ReclaimNow(options, frame, cancellation),
+                "prepare" => Prepare(options, frame, cancellation),
                 "status" => Status(options, frame),
                 "check" => Check(options, frame),
                 "record" => Record(options, frame, cancellation),
@@ -129,6 +136,65 @@ public static class App
         };
     }
 
+    private const string Help = """
+        devmem                    立即全面回收
+        devmem prepare            執行測試前使用：使用率達門檻才回收一次，並回報能不能執行
+        devmem status             查看記憶體現況
+        devmem check              檢查可用記憶體是否足夠
+        devmem record             定時記錄到檔案
+        devmem reclaim            進階回收，預設只預覽
+        各指令的選項與結束代碼請見 README.md
+        """;
+
+    private static IReadOnlyList<string> Excluded(Options options)
+    {
+        if (options.Text("--exclude") is not { } text) return Settings.Load(Settings.DefaultPath).Exclude;
+        var names = text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return names.Length > 0 ? names : throw Options.Invalid("--exclude 沒有指定任何程序");
+    }
+
+    private static CooldownStore Cooldown() => new(CooldownStore.DefaultPath, TimeSpan.FromSeconds(120), TimeProvider.System);
+
+    private static ReclaimOutcome ReclaimAll(IReadOnlyList<string> exclude, bool execute, int observeSeconds, IMetricsReader metrics, CancellationToken cancellation) =>
+        new Reclaimer(new ProcessAccess(), metrics, Cooldown(), Wait)
+            .Run(new(null, false, execute, TimeSpan.FromSeconds(observeSeconds)) { Exclude = exclude }, cancellation);
+
+    private static void Wait(TimeSpan duration, CancellationToken cancellation) => cancellation.WaitHandle.WaitOne(duration);
+
+    private static Envelope ReclaimNow(Options options, Envelope frame, CancellationToken cancellation)
+    {
+        var exclude = Excluded(options);
+        var execute = !options.Has("--dry-run");
+        using var metrics = new MetricsReader();
+        // 剛移出的頁面約 10 秒後才大致反映在可用記憶體，太早回報會低估效果。
+        return Report(frame, "process-ws", execute, options.Has("--details"), ReclaimAll(exclude, execute, 10, metrics, cancellation));
+    }
+
+    private static Envelope Prepare(Options options, Envelope frame, CancellationToken cancellation)
+    {
+        var settings = Settings.Load(Settings.DefaultPath);
+        var maxLoad = options.Integer("--max-load", settings.MaxLoadPercent, 1, 99);
+        var exclude = Excluded(options);
+        using var metrics = new MetricsReader();
+        ReclaimOutcome? outcome = null;
+        var preparer = new Preparer(metrics, Cooldown().ReclaimedAllWithin, () => outcome = ReclaimAll(exclude, true, 0, metrics, cancellation), Wait);
+        var (code, info, sample) = preparer.Run(maxLoad, TimeSpan.FromMinutes(settings.ReclaimIntervalMinutes), cancellation);
+        if (!info.Ready)
+        {
+            // 剛回收完工作集都很小，看不出誰占用多，改以私有記憶體排序。
+            sample = sample with { Processes = ProcessList.Snapshot().Processes.OrderByDescending(p => p.PrivateBytes).Take(10).ToList() };
+        }
+        return frame with
+        {
+            Status = info.Ready ? "ready" : "notReady",
+            ExitCode = (int)code,
+            Prepare = info,
+            Summary = outcome is null ? null : Summarize(outcome.Targets),
+            Samples = [sample],
+            Warnings = outcome?.Warnings ?? [],
+        };
+    }
+
     private static Envelope Reclaim(Options options, Envelope frame, CancellationToken cancellation)
     {
         var mechanism = options.Text("--mechanism") ?? "process-ws";
@@ -139,8 +205,7 @@ public static class App
         if (all == (process is not null)) throw Options.Invalid("reclaim 必須指定 --all 或 --process 其中一個");
         if (all && options.Has("--all-matching")) throw Options.Invalid("--all-matching 只能搭配 --process");
         if (!all && options.Has("--exclude")) throw Options.Invalid("--exclude 只能搭配 --all");
-        var exclude = (options.Text("--exclude") ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (options.Has("--exclude") && exclude.Length == 0) throw Options.Invalid("--exclude 沒有指定任何程序");
+        var exclude = all ? Excluded(options) : [];
         if (options.Has("--execute") && options.Has("--dry-run")) throw Options.Invalid("--execute 與 --dry-run 不能同時使用");
         var execute = options.Has("--execute");
         var observe = options.Integer("--observe", 60, 0, 300);
@@ -149,11 +214,14 @@ public static class App
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromSeconds(timeout));
         using var metrics = new MetricsReader();
-        var cooldown = new CooldownStore(CooldownStore.DefaultPath, TimeSpan.FromSeconds(120), TimeProvider.System);
-        var reclaimer = new Reclaimer(new ProcessAccess(), metrics, cooldown, (duration, token) => token.WaitHandle.WaitOne(duration));
+        var reclaimer = new Reclaimer(new ProcessAccess(), metrics, Cooldown(), Wait);
         var request = new ReclaimRequest(process, options.Has("--all-matching"), execute, TimeSpan.FromSeconds(observe)) { Exclude = exclude };
         var outcome = reclaimer.Run(request, deadline.Token);
-        return frame with
+        return Report(frame, mechanism, execute, !all || options.Has("--details"), outcome);
+    }
+
+    private static Envelope Report(Envelope frame, string mechanism, bool execute, bool details, ReclaimOutcome outcome) =>
+        frame with
         {
             Status = outcome.Code == ExitCode.Success ? "completed" : "incomplete",
             ExitCode = (int)outcome.Code,
@@ -161,13 +229,12 @@ public static class App
             DryRun = !execute,
             Summary = Summarize(outcome.Targets),
             // 全面回收有數百個程序，明細預設不輸出，避免佔用代理的上下文。
-            Targets = !all || options.Has("--details") ? outcome.Targets : null,
+            Targets = details ? outcome.Targets : null,
             DurationMs = outcome.DurationMs,
             Samples = outcome.Samples,
             Deltas = outcome.Deltas,
             Warnings = outcome.Warnings,
         };
-    }
 
     private static ReclaimSummary Summarize(IReadOnlyList<TargetResult> targets) => new(targets
         .GroupBy(t => t.Result)

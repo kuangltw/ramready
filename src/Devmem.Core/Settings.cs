@@ -1,0 +1,44 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Devmem.Core;
+
+/// <summary>使用者設定。檔案不存在時用預設值；內容有誤時報錯，不默默改用預設值。</summary>
+/// <remarks>必須用 set：JSON 原始碼產生器會把 init 屬性一律賦值，缺少的欄位會變成 0 而不是預設值。</remarks>
+public sealed record Settings
+{
+    /// <summary>prepare 的使用率門檻（百分比），達到才回收。</summary>
+    public int MaxLoadPercent { get; set; } = 80;
+
+    /// <summary>prepare 兩次回收的最短間隔，避免使用率一直偏高時反覆搬動資料。</summary>
+    public int ReclaimIntervalMinutes { get; set; } = 10;
+
+    /// <summary>全面回收時保留的程序名稱或 PID。</summary>
+    public IReadOnlyList<string> Exclude { get; set; } = [];
+
+    public static string DefaultPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "devmem", "config.json");
+
+    public static Settings Load(string path)
+    {
+        if (!File.Exists(path)) return new Settings();
+        try
+        {
+            var settings = JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJson.Default.Settings)
+                ?? throw new JsonException("內容是 null");
+            if (settings.MaxLoadPercent is < 1 or > 99) throw new JsonException("maxLoadPercent 必須是 1 到 99");
+            if (settings.ReclaimIntervalMinutes is < 2 or > 1440) throw new JsonException("reclaimIntervalMinutes 必須是 2 到 1440");
+            if (settings.Exclude is null || settings.Exclude.Any(string.IsNullOrWhiteSpace)) throw new JsonException("exclude 必須是程序名稱的清單");
+            return settings;
+        }
+        catch (JsonException e)
+        {
+            throw new DevmemException(ExitCode.InvalidArguments, $"設定檔有誤（{path}）：{e.Message}");
+        }
+    }
+}
+
+// 不認得的欄位要報錯，否則打錯欄位名稱會變成沒有生效。
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+[JsonSerializable(typeof(Settings))]
+internal sealed partial class SettingsJson : JsonSerializerContext;

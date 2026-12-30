@@ -10,11 +10,16 @@ public sealed class Options
 
     private static readonly Dictionary<string, string[]> Allowed = new()
     {
+        [Now] = ["--json", "--exclude", "--details", "--dry-run"],
+        ["prepare"] = ["--json", "--max-load", "--exclude"],
         ["status"] = ["--json", "--top"],
         ["check"] = ["--json", "--min-available", "--min-commit-headroom"],
         ["record"] = ["--json", "--duration", "--interval", "--out", "--process"],
         ["reclaim"] = ["--json", "--mechanism", "--process", "--all", "--exclude", "--details", "--all-matching", "--dry-run", "--execute", "--observe", "--timeout"],
     };
+
+    /// <summary>沒有打指令時的動作：立即全面回收。</summary>
+    public const string Now = "now";
 
     private readonly Dictionary<string, string> _values = [];
 
@@ -22,12 +27,14 @@ public sealed class Options
 
     public Options(string[] args)
     {
-        Command = args.Length > 0 ? args[0] : throw Invalid("請指定指令：status、check、record、reclaim");
+        // 沒有指令，或第一個就是選項（例如 devmem --json），都是立即全面回收。打錯的選項仍會報錯。
+        if (args.Length == 0 || args[0].StartsWith("--")) args = [Now, .. args];
+        Command = args[0];
         if (!Allowed.TryGetValue(Command, out var allowed)) throw Invalid($"沒有這個指令：{Command}");
         for (var i = 1; i < args.Length; i++)
         {
             var name = args[i];
-            if (!allowed.Contains(name)) throw Invalid($"{Command} 不支援 {name}");
+            if (!allowed.Contains(name)) throw Invalid($"{(Command == Now ? "devmem" : Command)} 不支援 {name}；可用 devmem --help 查看指令");
             var value = "true";
             if (!Flags.Contains(name))
             {

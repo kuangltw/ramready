@@ -40,20 +40,25 @@ public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider c
     /// <summary>下一次全面回收還需等待的時間。</summary>
     public TimeSpan? RemainingAll() => Find(entries => entries.TryGetValue(AllKey, out var last) ? Left(last) : null);
 
+    /// <summary>指定時間內是否做過全面回收。</summary>
+    public bool ReclaimedAllWithin(TimeSpan interval) =>
+        Find(entries => entries.TryGetValue(AllKey, out var last) ? Left(last, interval) : null, interval) is not null;
+
     /// <summary>只看該程序自己的紀錄；全面回收進行中使用，否則會被自己剛寫的紀錄擋下。</summary>
     public TimeSpan? RemainingOwn(int pid, DateTimeOffset startedAt) =>
         Find(entries => entries.TryGetValue(Key(pid, startedAt), out var last) ? Left(last) : null);
 
     // 紀錄損壞時不能當作沒有紀錄，改以檔案時間保守計算；冷卻過後會自動恢復。
-    private TimeSpan? Find(Func<Dictionary<string, DateTimeOffset>, TimeSpan?> lookup) => TryLoad(out var entries)
+    private TimeSpan? Find(Func<Dictionary<string, DateTimeOffset>, TimeSpan?> lookup, TimeSpan? window = null) => TryLoad(out var entries)
         ? lookup(entries)
-        : Left(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+        : Left(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero), window);
 
-    private TimeSpan? Left(DateTimeOffset last)
+    private TimeSpan? Left(DateTimeOffset last, TimeSpan? window = null)
     {
+        var limit = window ?? cooldown;
         var elapsed = clock.GetUtcNow() - last;
         // 系統時鐘倒退會得到負值；忽略該筆，否則可能長時間無法執行。
-        return elapsed >= TimeSpan.Zero && elapsed < cooldown ? cooldown - elapsed : null;
+        return elapsed >= TimeSpan.Zero && elapsed < limit ? limit - elapsed : null;
     }
 
     public void Mark(int pid, DateTimeOffset startedAt) => Write(Key(pid, startedAt));
@@ -64,7 +69,7 @@ public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider c
     {
         TryLoad(out var entries);
         var now = clock.GetUtcNow();
-        foreach (var key in entries.Where(e => now - e.Value >= cooldown).Select(e => e.Key).ToList()) entries.Remove(key);
+        foreach (var key in entries.Where(e => e.Key != AllKey && now - e.Value >= cooldown).Select(e => e.Key).ToList()) entries.Remove(key);
         entries[entry] = now;
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

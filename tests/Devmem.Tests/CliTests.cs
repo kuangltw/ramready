@@ -43,8 +43,30 @@ public class CliTests
     [InlineData("modified-flush")]
     public void 全系統機制不提供(string mechanism) => Assert.Equal(10, Run("reclaim", "--mechanism", mechanism, "--process", "x", "--execute").Code);
 
+    // 不帶參數與 prepare 會真的回收整台電腦，這裡只測解析，不可呼叫 App.Run。
     [Fact]
-    public void 沒有參數時回傳_2() => Assert.Equal(2, App.Run([], new StringWriter(), new StringWriter(), default));
+    public void 沒有指令時就是立即全面回收()
+    {
+        Assert.Equal("now", new Options([]).Command);
+        Assert.Equal("now", new Options(["--json", "--exclude", "Code"]).Command);
+    }
+
+    [Theory]
+    [InlineData("--al")]
+    [InlineData("--process", "x")]
+    [InlineData("--max-load", "80")]
+    [InlineData("prepare", "--max-load", "0")]
+    [InlineData("prepare", "--max-load", "100")]
+    [InlineData("prepare", "--execute")]
+    public void 打錯選項時報錯而不是回收(params string[] args) => Assert.Equal(2, Run(args).Code);
+
+    [Fact]
+    public void 說明不會執行任何動作()
+    {
+        var output = new StringWriter();
+        Assert.Equal(0, App.Run(["--help"], output, new StringWriter(), default));
+        Assert.Contains("prepare", output.ToString());
+    }
 
     [Fact]
     public void 狀態輸出包含版本與程序清單()

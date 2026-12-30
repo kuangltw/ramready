@@ -101,6 +101,7 @@ public sealed record Envelope
     public string? Mechanism { get; init; }
     public bool? DryRun { get; init; }
     public CheckInfo? Check { get; init; }
+    public PrepareInfo? Prepare { get; init; }
     public ReclaimSummary? Summary { get; init; }
     public IReadOnlyList<TargetResult>? Targets { get; init; }
     public double? DurationMs { get; init; }

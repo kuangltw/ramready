@@ -13,22 +13,47 @@ Windows 記憶體檢查與回收工具的**原型**，給遊戲開發者與 AI �
 ## 使用
 
 ```powershell
-dotnet build -c Release
-devmem status --json --top 10
+devmem                         # 立即全面回收，不看使用率
+devmem --exclude Code,node     # 立即全面回收，保留指定程式
+devmem prepare                 # 跑測試前用：太滿才回收一次，並回報能不能執行
+devmem status --top 10         # 看現況
 devmem check --min-available 16GB --min-commit-headroom 8GB
 devmem record --duration 300 --out run1.jsonl --process PathOfExile
-devmem reclaim --all                                # 全面回收，只預覽
-devmem reclaim --all --exclude Code,node --execute  # 真的執行，保留指定程式
-devmem reclaim --process <PID> --execute            # 只回收一個程序
+devmem reclaim --all           # 進階：只預覽，加 --execute 才執行
+devmem reclaim --process <PID> --execute
 ```
 
-執行檔在 `src/Devmem.Cli/bin/Release/net10.0-windows/devmem.exe`，WSL 可直接呼叫。
+建置：`dotnet build -c Release`，執行檔在 `src/Devmem.Cli/bin/Release/net10.0-windows/devmem.exe`，WSL 可直接呼叫。
+
+### 給 AI 代理：prepare
+
+```bash
+devmem prepare --max-load 80 && dotnet test
+```
+
+只在呼叫的當下檢查一次，沒有背景監控。使用率低於門檻就直接通過；達到門檻才回收**一次**，最多等 60 秒。仍然太滿時回傳 3 並列出占用最多的程式，不會重試。間隔內（預設 10 分鐘）再次呼叫也不會重複回收。
+
+### 設定檔
+
+`%LOCALAPPDATA%\devmem\config.json`，沒有這個檔案就用以下預設值；內容有誤會報錯。命令列選項優先於設定檔。
+
+```json
+{
+  "maxLoadPercent": 80,
+  "reclaimIntervalMinutes": 10,
+  "exclude": []
+}
+```
+
+`maxLoadPercent` 與 `reclaimIntervalMinutes` 只影響 `prepare`；`exclude` 影響所有全面回收。
 
 | 選項 | 說明 |
 |---|---|
 | `--all` | 處理所有可處理的程序，包含前景程式；不能與 `--process` 併用 |
 | `--exclude` | 全面回收時保留的程序，以逗號分隔名稱或 PID；沒對應到會警告 |
 | `--details` | 全面回收時列出每個程序的結果；預設只有各類合計 |
+| `--max-load` | `prepare` 的使用率門檻，1～99 |
+| `--dry-run` | 只預覽 |
 | `--all-matching` | 名稱對應多個程序時全部處理；沒加就拒絕 |
 | `--observe` | 回收後觀察秒數，0～300，預設 60；在 0、10、30、60、300 秒取樣 |
 | `--timeout` | 逾時秒數，預設為觀察時間加 30 |
@@ -42,7 +67,7 @@ devmem reclaim --process <PID> --execute            # 只回收一個程序
 
 ## 保護
 
-- 沒有 `--execute` 一律只預覽。
+- `reclaim` 沒有 `--execute` 時只預覽；`devmem` 與 `prepare` 會直接執行，打錯選項時報錯而不回收。
 - 系統程序、防毒、WSL 虛擬機與 `Memory Compression` 固定受保護，無法解除。
 - 全面回收與同一程序的回收都有 120 秒冷卻，同時只允許一個回收在執行。冷卻紀錄在 `%LOCALAPPDATA%\devmem\cooldown.json`。
 - 只要求查詢與調整工作集的權限，不讀寫其他程序的記憶體。

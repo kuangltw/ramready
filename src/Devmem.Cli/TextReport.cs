@@ -12,7 +12,29 @@ internal static class TextReport
             errors.WriteLine($"錯誤（{result.ExitCode} {error.Code}）：{error.Message}");
             return;
         }
-        if (result.DryRun == true) output.WriteLine("預覽模式：沒有執行回收，要執行請加上 --execute");
+        if (result.Prepare is { } prepare)
+        {
+            output.WriteLine(prepare.Reason switch
+            {
+                "belowThreshold" => $"可以執行：使用率低於 {prepare.MaxLoadPercent}%，沒有回收",
+                "reclaimed" => $"可以執行：回收後使用率低於 {prepare.MaxLoadPercent}%",
+                "recentlyReclaimed" => $"不要執行：使用率達 {prepare.MaxLoadPercent}%，而且不久前才回收過，不再重複回收",
+                "stillAboveThreshold" => $"不要執行：回收後使用率仍達 {prepare.MaxLoadPercent}%",
+                "commitExhausted" => "不要執行：認可記憶體接近上限，回收沒有幫助，請關閉程式",
+                _ => "不要執行：已取消",
+            });
+        }
+        if (result.DryRun == true) output.WriteLine("預覽模式：沒有執行回收");
+        if (result.Command == Options.Now && result.Samples is { Count: > 1 } both)
+        {
+            var (before, after) = (both[0], both[^1]);
+            var gained = (double)after.AvailableBytes - before.AvailableBytes;
+            output.WriteLine($"記憶體使用率 {before.LoadPercent}% → {after.LoadPercent}%");
+            output.WriteLine($"可用記憶體 {Size(before.AvailableBytes)} → {Size(after.AvailableBytes)}（{(gained >= 0 ? "增加" : "減少")} {ByteSize.Format(Math.Abs(gained))}）");
+            output.WriteLine($"已處理 {result.Summary?.Results.GetValueOrDefault("ok")?.Processes ?? 0} 個程序");
+            foreach (var warning in result.Warnings) errors.WriteLine($"注意：{warning}");
+            return;
+        }
         if (result.Samples is { Count: > 0 } samples) WriteSample(samples[^1], output);
         if (result.Check is { } check)
         {
