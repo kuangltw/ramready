@@ -1,0 +1,56 @@
+name: Release
+
+# Built from a tag on GitHub's runner, so anyone can see which commit the file comes from.
+# The result is a draft: a person tries it and publishes it by hand.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+
+      - name: Version from the tag
+        shell: pwsh
+        run: |
+          $version = $env:TAG -replace '^v', ''
+          $expected = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          if ($version.Split('-')[0] -ne $expected) { throw "Tag $env:TAG does not match version $expected in Directory.Build.props" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - run: dotnet restore --locked-mode
+      - run: dotnet test -c Release --no-restore
+
+      - name: Native build
+        shell: pwsh
+        run: ./scripts/publish.ps1 -Version $env:VERSION
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.zip
+
+      - name: Draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $options = @('--draft', '--title', "ramready $env:VERSION", '--notes', "Built from $env:TAG ($env:GITHUB_SHA). See CHANGELOG.md.")
+          if ($env:VERSION.Contains('-')) { $options += '--prerelease' }
+          gh release create $env:TAG (Get-ChildItem dist -File).FullName @options
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

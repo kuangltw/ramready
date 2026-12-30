@@ -1,41 +1,80 @@
 # ramready
 
-Windows 記憶體檢查與回收工具的**原型**，給遊戲開發者與 AI 代理使用。只使用 Microsoft 正式公開的 API，不連網、不寫登錄檔、不需要系統管理員權限。
+**English** · [正體中文](README.zh-TW.md)
 
-## 狀態
+Keep AI coding agents from filling up your RAM on Windows. An agent calls `ramready prepare` before a heavy job; if memory is too full it is reclaimed once, and the agent is told whether to start.
 
-已實作並測試：讀取現況、資源檢查、持續記錄，以及縮減**全部程序**或**指定程序**的工作集。
+```text
+> ramready prepare
+Ready: memory use fell below 80% after reclaiming
+```
 
-全面回收已在一台 Windows 11 電腦實際執行過一次，尚未完成三次對照測試。
+- **Made for agents:** one command, a clear yes or no through the exit code, JSON when needed, no prompts and no administrator rights to wait for.
+- **Safe to leave alone:** it never closes a program, never reads or writes another program's memory, and nothing keeps running in the background.
+- **Self-contained:** documented Windows APIs only, no driver, no network access, no telemetry. Works from WSL.
 
-沒有提供：一次清空全系統工作集的 Native API、檔案快取、待命清單、已修改頁面的回收，以及 GUI、常駐與自動回收。
+People can use it too: `ramready` on its own trims everything at once. In one real run on a 64 GB PC, where a game was holding 38 GiB, memory use went from 95% to 38%. Your result depends on what is running; see [What to expect](#what-to-expect).
 
-## 使用
+> Early version (0.x). Tested on Windows 11 x64 only.
+
+| Environment | Supported |
+|---|---|
+| Windows 11 x64 | Yes |
+| WSL | Yes, by calling `ramready.exe`. It measures and trims the Windows side. Memory used inside WSL is left to WSL's own [`autoMemoryReclaim`](https://learn.microsoft.com/en-us/windows/wsl/wsl-config) |
+| macOS, native Linux | No. Trimming relies on a Windows feature |
+
+## Install
+
+Download the zip from [Releases](https://github.com/kuangltw/ramready/releases), unzip it, and run `ramready.exe`. Nothing else is needed.
+
+The file is not code-signed, so Windows may show an "unknown publisher" warning. Every release is built by GitHub Actions from the tagged source. You can check that yourself:
 
 ```powershell
-ramready                         # 立即全面回收，不看使用率
-ramready --exclude Code,node     # 立即全面回收，保留指定程式
-ramready prepare                 # 跑測試前用：太滿才回收一次，並回報能不能執行
-ramready status --top 10         # 看現況
-ramready check --min-available 16GB --min-commit-headroom 8GB
-ramready record --duration 300 --out run1.jsonl --process PathOfExile
-ramready reclaim --all           # 進階：只預覽，加 --execute 才執行
-ramready reclaim --process <PID> --execute
+gh attestation verify ramready-0.1.0-win-x64.zip --repo kuangltw/ramready
 ```
 
-建置：`dotnet build -c Release`，執行檔在 `src/RamReady.Cli/bin/Release/net10.0-windows/ramready.exe`，WSL 可直接呼叫。
+## For AI agents
 
-### 給 AI 代理：prepare
+Paste this into `AGENTS.md` or `CLAUDE.md`, or copy [`skills/ramready`](skills/ramready/SKILL.md) into your agent's skills folder:
 
-```bash
-ramready prepare --max-load 80 && dotnet test
+```markdown
+Before a memory-heavy job (full test suite, build, simulation, local model, many browsers), run
+`ramready prepare`. From WSL, run `ramready.exe prepare`. Allow it 2 minutes.
+- Exit 0: start the job.
+- Exit 3: do not start. Run fewer jobs in parallel or wait for running ones, then try again.
+  If it still fails, tell the user which programs use the most memory (they are in the output).
+- Exit 4: do not start. Reclaiming cannot help; ask the user to close programs.
+- Other codes: report the message. Do not retry in a loop, and do not close programs you did not start.
 ```
 
-只在呼叫的當下檢查一次，沒有背景監控。使用率低於門檻就直接通過；達到門檻才回收**一次**，最多等 60 秒。仍然太滿時回傳 3 並列出占用最多的程式，不會重試。間隔內（預設 10 分鐘）再次呼叫也不會重複回收。
+Or let the shell decide: `ramready prepare && dotnet test`
 
-### 設定檔
+### How `prepare` decides
 
-`%LOCALAPPDATA%\ramready\config.json`，沒有這個檔案就用以下預設值；內容有誤會報錯。命令列選項優先於設定檔。
+It looks once, at the moment it is called:
+
+| Situation | What happens | Exit code |
+|---|---|---|
+| Memory use is below the threshold | Nothing is trimmed | 0 |
+| At or above it | Trims **once**, waits up to 60 s, looks again | 0 or 3 |
+| Memory was trimmed in the last 10 minutes | Not repeated; only reports | 3 |
+| Committed memory is almost used up | Not trimmed, because it would not help | 4 |
+
+Nothing keeps running afterwards, so it cannot trim over and over in the background. It does not reserve memory either: two jobs that pass the check together can still fill the RAM.
+
+## Other commands
+
+```powershell
+ramready                         # trim every process now
+ramready --exclude Code,node     # keep some programs untouched
+ramready --dry-run               # show what would be done
+ramready prepare --max-load 60   # a different threshold, this time only
+ramready status --top 10         # current memory use
+```
+
+### Settings
+
+Optional file `%LOCALAPPDATA%\ramready\config.json`. Command-line options win over it. A mistake in the file is reported, never ignored.
 
 ```json
 {
@@ -45,62 +84,58 @@ ramready prepare --max-load 80 && dotnet test
 }
 ```
 
-`maxLoadPercent` 與 `reclaimIntervalMinutes` 只影響 `prepare`；`exclude` 影響所有全面回收。
+The first two apply to `prepare`; `exclude` applies whenever every process is trimmed. Set `RAMREADY_LANG` to `en` or `zh` to choose the message language.
 
-| 選項 | 說明 |
+### Advanced
+
+| Command | Purpose |
 |---|---|
-| `--all` | 處理所有可處理的程序，包含前景程式；不能與 `--process` 併用 |
-| `--exclude` | 全面回收時保留的程序，以逗號分隔名稱或 PID；沒對應到會警告 |
-| `--details` | 全面回收時列出每個程序的結果；預設只有各類合計 |
-| `--max-load` | `prepare` 的使用率門檻，1～99 |
-| `--dry-run` | 只預覽 |
-| `--all-matching` | 名稱對應多個程序時全部處理；沒加就拒絕 |
-| `--observe` | 回收後觀察秒數，0～300，預設 60；在 0、10、30、60、300 秒取樣 |
-| `--timeout` | 逾時秒數，預設為觀察時間加 30 |
-| `--interval` | `record` 的取樣間隔秒數，預設 1 |
+| `check --min-available 16GB --min-commit-headroom 8GB` | Pass or fail, changes nothing |
+| `record --duration 300 --out run.jsonl --process game` | One sample per second to a file |
+| `reclaim --all` / `reclaim --process <PID or name>` | Preview; add `--execute` to trim, `--observe 60` to watch the effect |
 
-## 回收實際上做了什麼
+Add `--json` to any command, and `--details` to list each process when trimming all of them.
 
-把頁面移出該程序的工作集，**不會**減少它要求的記憶體。內容移到待命或已修改清單，程式再用到就搬回來，期間可能卡頓。私有且改過的頁面會先進已修改清單，要寫出或壓縮後才算可用，因此可用記憶體不一定立刻增加。
+## What to expect
 
-若認可記憶體（Commit）接近上限，回收沒有幫助，`check` 會回傳 4。
+Trimming moves a program's pages out of its *working set*. Pages it still needs come back as soon as it touches them; pages it has not used for a while stay out, and that is the memory you gain.
 
-## 保護
+- It helps most when a program holds a lot of memory it is not using, such as files a game loaded earlier.
+- It helps little when everything in memory is in use. In one of our runs, active development tools took back about 87% within 5 minutes.
+- **It does not fix a memory leak** and does not lower committed memory. Only closing the program does that.
+- Programs may stutter for a moment. Save your work first. A similar tool has [a report](https://github.com/IgorMundstein/WinMemoryCleaner/issues/131) of programs crashing when clicked during cleaning. We have not seen that, but our testing is limited to a few runs on one PC.
+- File cache is not cleared, because Windows already counts it as available.
 
-- `reclaim` 沒有 `--execute` 時只預覽；`ramready` 與 `prepare` 會直接執行，打錯選項時報錯而不回收。
-- 系統程序、防毒、WSL 虛擬機與 `Memory Compression` 固定受保護，無法解除。
-- 全面回收與同一程序的回收都有 120 秒冷卻，同時只允許一個回收在執行。冷卻紀錄在 `%LOCALAPPDATA%\ramready\cooldown.json`。
-- 只要求查詢與調整工作集的權限，不讀寫其他程序的記憶體。
+Core system processes, Windows Defender, the WSL virtual machine and Memory Compression are never touched. Services and programs running as administrator are skipped unless you run `ramready` as administrator.
 
-## 權限
+Some online games have strict rules about third-party tools. Check them, or use `--exclude`.
 
-一般權限可處理自己帳號開啟的程式。系統服務與以系統管理員身分執行的程式會列為 `accessDenied`；全面回收時這不算失敗。需要更完整的範圍時，可從系統管理員終端機執行同一個指令。
+## Exit codes
 
-## 結束代碼
-
-| 代碼 | 意思 |
+| Code | Meaning |
 |---|---|
-| 0 | 成功或檢查通過 |
-| 2 | 參數錯誤 |
-| 3 | 可用記憶體不足 |
-| 4 | 認可空間不足，不要回收，應關閉程式 |
-| 5 | 權限不足 |
-| 6 | 找不到目標或名稱不唯一 |
-| 7 | 目標受保護 |
-| 8 | 冷卻中或已有其他回收在執行 |
-| 9 | 逾時或取消 |
-| 10 | 原型不提供這個機制 |
-| 11 | 部分成功 |
-| 20 | 內部錯誤 |
+| 0 | Success, or ready |
+| 2 | Wrong arguments or settings |
+| 3 | Not enough memory available |
+| 4 | Committed memory is short: close programs, do not reclaim |
+| 5 | Access denied |
+| 6 | Process not found, or the name is ambiguous |
+| 7 | Process is protected |
+| 8 | Reclaimed a moment ago, or another run is in progress |
+| 9 | Timed out or cancelled |
+| 10 | Not supported |
+| 11 | Partly done |
+| 20 | Internal error |
 
-## JSON
+In scripts, rely on exit codes and the JSON fields `code`, `reason` and `result`, not on message text. Within schema version 1, fields are only added. Sizes are in bytes. Top-level fields that do not apply are left out; a value that could not be read is `null`.
 
-加上 `--json` 後，成功與失敗都輸出一個 JSON 物件，大小為位元組整數，讀不到的欄位是 `null`。`record` 的檔案每行一筆：第一行是環境資訊，之後每行是一次取樣。
+## Build
 
-## 測試
+Needs the .NET 10 SDK.
 
 ```powershell
-dotnet test -m:1
+dotnet build
+dotnet test
 ```
 
-真實回收測試只針對測試自己啟動的 `RamReady.TestTarget`。
+See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under [MIT](LICENSE).
