@@ -13,7 +13,7 @@ ramready prepare        # from WSL: ramready.exe prepare
 
 | Exit code | Do this |
 |---|---|
-| 0 | Start the job |
+| 0 | Start the job right away. Memory fills up again within minutes, so if you start more than a few minutes later, run `ramready prepare` once more first |
 | 3 | Do not start. Run fewer jobs in parallel, or wait for running ones to finish, then try again. If it still fails, tell the user which programs use the most memory; the output lists them |
 | 4 | Do not start. Reclaiming cannot help. Ask the user to close programs |
 | 9 | It was cancelled. Run it again only if the job is still needed |
