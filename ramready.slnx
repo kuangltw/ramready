@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RamReady.Cli/RamReady.Cli.csproj" />
+    <Project Path="src/RamReady.Core/RamReady.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RamReady.Tests/RamReady.Tests.csproj" />
+    <Project Path="tests/RamReady.TestTarget/RamReady.TestTarget.csproj" />
+  </Folder>
+</Solution>

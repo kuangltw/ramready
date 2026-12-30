@@ -1,17 +1,17 @@
 using System.Diagnostics;
-using Devmem.Core;
+using RamReady.Core;
 
-namespace Devmem.Tests;
+namespace RamReady.Tests;
 
 /// <summary>對自己啟動的測試程序做真實回收，不碰其他程序。</summary>
 public sealed class RealProcessTests : IDisposable
 {
-    private readonly string _folder = Directory.CreateTempSubdirectory("devmem-test").FullName;
+    private readonly string _folder = Directory.CreateTempSubdirectory("ramready-test").FullName;
     private readonly Process _target;
 
     public RealProcessTests()
     {
-        _target = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Devmem.TestTarget.exe"), "128")
+        _target = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "RamReady.TestTarget.exe"), "128")
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -37,7 +37,7 @@ public sealed class RealProcessTests : IDisposable
     {
         using var metrics = new MetricsReader();
         var cooldown = new CooldownStore(Path.Combine(_folder, "cooldown.json"), TimeSpan.FromSeconds(120), TimeProvider.System);
-        var reclaimer = new Reclaimer(new ProcessAccess(), metrics, cooldown, (d, t) => t.WaitHandle.WaitOne(d), @"Local\devmem-test-real");
+        var reclaimer = new Reclaimer(new ProcessAccess(), metrics, cooldown, (d, t) => t.WaitHandle.WaitOne(d), @"Local\ramready-test-real");
         var request = new ReclaimRequest(_target.Id.ToString(), false, false, TimeSpan.Zero);
 
         var preview = reclaimer.Run(request, default);

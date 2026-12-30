@@ -1,7 +1,7 @@
 using System.Globalization;
-using Devmem.Core;
+using RamReady.Core;
 
-namespace Devmem.Cli;
+namespace RamReady.Cli;
 
 /// <summary>各指令只接受自己的選項；打錯字必須報錯，不能默默忽略而改變行為。</summary>
 public sealed class Options
@@ -27,14 +27,14 @@ public sealed class Options
 
     public Options(string[] args)
     {
-        // 沒有指令，或第一個就是選項（例如 devmem --json），都是立即全面回收。打錯的選項仍會報錯。
+        // 沒有指令，或第一個就是選項（例如 ramready --json），都是立即全面回收。打錯的選項仍會報錯。
         if (args.Length == 0 || args[0].StartsWith("--")) args = [Now, .. args];
         Command = args[0];
         if (!Allowed.TryGetValue(Command, out var allowed)) throw Invalid($"沒有這個指令：{Command}");
         for (var i = 1; i < args.Length; i++)
         {
             var name = args[i];
-            if (!allowed.Contains(name)) throw Invalid($"{(Command == Now ? "devmem" : Command)} 不支援 {name}；可用 devmem --help 查看指令");
+            if (!allowed.Contains(name)) throw Invalid($"{(Command == Now ? "ramready" : Command)} 不支援 {name}；可用 ramready --help 查看指令");
             var value = "true";
             if (!Flags.Contains(name))
             {
@@ -65,5 +65,5 @@ public sealed class Options
         return ByteSize.TryParse(text, out var bytes) ? bytes : throw Invalid($"{name} 格式錯誤，請寫成 16GB 或 512MB");
     }
 
-    public static DevmemException Invalid(string message) => new(ExitCode.InvalidArguments, message);
+    public static RamReadyException Invalid(string message) => new(ExitCode.InvalidArguments, message);
 }

@@ -1,4 +1,4 @@
-namespace Devmem.Core;
+namespace RamReady.Core;
 
 public sealed record PrepareInfo(int MaxLoadPercent, bool Ready, bool Reclaimed, string Reason);
 
@@ -24,7 +24,7 @@ public sealed class Preparer(IMetricsReader metrics, Func<TimeSpan, bool> reclai
         {
             reclaim();
         }
-        catch (DevmemException e) when (e.Code == ExitCode.Busy)
+        catch (RamReadyException e) when (e.Code == ExitCode.Busy)
         {
             // 別的代理正在回收，等它的效果即可，不需要再做一次。
             reclaimed = false;

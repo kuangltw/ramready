@@ -1,5 +1,5 @@
 using System.Text;
-using Devmem.Cli;
+using RamReady.Cli;
 
 Console.OutputEncoding = new UTF8Encoding(false);
 using var interrupt = new CancellationTokenSource();

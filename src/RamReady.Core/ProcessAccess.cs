@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace Devmem.Core;
+namespace RamReady.Core;
 
 public static class ProcessList
 {

@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace Devmem.Core;
+namespace RamReady.Core;
 
 /// <summary>
 /// 只宣告 Microsoft 正式公開的 Win32 API；原型不使用未文件化的 Native API。

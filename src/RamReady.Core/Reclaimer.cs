@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Devmem.Core;
+namespace RamReady.Core;
 
 /// <summary>Process 為 null 表示全面回收；Exclude 只在全面回收時使用，可以是名稱或 PID。</summary>
 public sealed record ReclaimRequest(string? Process, bool AllMatching, bool Execute, TimeSpan Observe)
@@ -21,7 +21,7 @@ public sealed record ReclaimOutcome(
 /// 縮減指定程序或全部程序的工作集。這是原型唯一會影響其他程序的功能。
 /// 不變條件：沒有 Execute 就不會呼叫 EmptyWorkingSet；受保護程序永遠不會被開啟。
 /// </summary>
-public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, CooldownStore cooldown, Action<TimeSpan, CancellationToken> wait, string mutexName = @"Local\devmem-reclaim")
+public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, CooldownStore cooldown, Action<TimeSpan, CancellationToken> wait, string mutexName = @"Local\ramready-reclaim")
 {
     private static readonly double[] Offsets = [10, 30, 60, 300];
 
@@ -49,15 +49,15 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
     {
         var matches = all.Where(p => Matches(p, selector)).ToList();
 
-        if (matches.Count == 0) throw new DevmemException(ExitCode.TargetNotResolved, $"找不到程序：{selector}");
+        if (matches.Count == 0) throw new RamReadyException(ExitCode.TargetNotResolved, $"找不到程序：{selector}");
         if (matches.Count > 1 && !allMatching)
         {
-            throw new DevmemException(ExitCode.TargetNotResolved,
+            throw new RamReadyException(ExitCode.TargetNotResolved,
                 $"「{selector}」對應 {matches.Count} 個程序（PID {string.Join("、", matches.Select(m => m.Pid))}）；請改用 PID，或加上 --all-matching");
         }
         if (matches.All(m => ProtectedProcesses.Contains(m.Pid, m.Name)))
         {
-            throw new DevmemException(ExitCode.TargetProtected, $"受保護的程序不能回收：{selector}");
+            throw new RamReadyException(ExitCode.TargetProtected, $"受保護的程序不能回收：{selector}");
         }
         return matches;
     }
@@ -83,7 +83,7 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
                 // 前一個執行異常結束；鎖已轉移給我們，沒有需要修復的共用狀態。
                 owned = true;
             }
-            if (!owned) throw new DevmemException(ExitCode.Busy, "另一個 devmem 正在回收");
+            if (!owned) throw new RamReadyException(ExitCode.Busy, "另一個 ramready 正在回收");
             return ExecuteLocked(request, plan, cancellation);
         }
         finally
@@ -96,10 +96,10 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
     {
         if (request.All && cooldown.RemainingAll() is { } left)
         {
-            throw new DevmemException(ExitCode.Busy, $"距離上次全面回收太近，請等 {Math.Ceiling(left.TotalSeconds)} 秒");
+            throw new RamReadyException(ExitCode.Busy, $"距離上次全面回收太近，請等 {Math.Ceiling(left.TotalSeconds)} 秒");
         }
         // 先等一秒，讓執行前的速率欄位有基準。
-        if (!TryWait(TimeSpan.FromSeconds(1), cancellation)) throw new DevmemException(ExitCode.Timeout, "尚未執行回收就已逾時或取消");
+        if (!TryWait(TimeSpan.FromSeconds(1), cancellation)) throw new RamReadyException(ExitCode.Timeout, "尚未執行回收就已逾時或取消");
         var before = metrics.Read(-1);
         if (request.All) cooldown.MarkAll();
 

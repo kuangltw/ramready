@@ -1,6 +1,6 @@
-using Devmem.Core;
+using RamReady.Core;
 
-namespace Devmem.Cli;
+namespace RamReady.Cli;
 
 /// <summary>給人看的文字輸出；自動化請用 --json，文字格式不保證穩定。</summary>
 internal static class TextReport

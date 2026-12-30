@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Devmem.Core;
+namespace RamReady.Core;
 
 public static class ProtectedProcesses
 {
@@ -23,7 +23,7 @@ public static class ProtectedProcesses
 public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider clock)
 {
     public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "devmem", "cooldown.json");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ramready", "cooldown.json");
 
     // PID 會重複使用，必須加上啟動時間才能識別同一個程序。
     private static string Key(int pid, DateTimeOffset startedAt) => $"{pid}:{startedAt.UtcTicks}";
@@ -74,7 +74,7 @@ public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider c
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(entries, DevmemJson.Default.DictionaryStringDateTimeOffset));
+        File.WriteAllText(temporary, JsonSerializer.Serialize(entries, RamReadyJson.Default.DictionaryStringDateTimeOffset));
         File.Move(temporary, path, overwrite: true);
     }
 
@@ -84,7 +84,7 @@ public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider c
         if (!File.Exists(path)) return true;
         try
         {
-            entries = JsonSerializer.Deserialize(File.ReadAllText(path), DevmemJson.Default.DictionaryStringDateTimeOffset) ?? [];
+            entries = JsonSerializer.Deserialize(File.ReadAllText(path), RamReadyJson.Default.DictionaryStringDateTimeOffset) ?? [];
             return true;
         }
         catch (JsonException)

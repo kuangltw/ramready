@@ -1,8 +1,8 @@
 using System.Text.Json;
-using Devmem.Cli;
-using Devmem.Core;
+using RamReady.Cli;
+using RamReady.Core;
 
-namespace Devmem.Tests;
+namespace RamReady.Tests;
 
 public class CliTests
 {
@@ -91,7 +91,7 @@ public class CliTests
     [Fact]
     public void 記錄檔每行都是_JSON_且不覆蓋既有檔案()
     {
-        var folder = Directory.CreateTempSubdirectory("devmem-test");
+        var folder = Directory.CreateTempSubdirectory("ramready-test");
         try
         {
             var path = Path.Combine(folder.FullName, "run.jsonl");

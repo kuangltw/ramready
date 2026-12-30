@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Devmem.Core;
+namespace RamReady.Core;
 
 /// <summary>使用者設定。檔案不存在時用預設值；內容有誤時報錯，不默默改用預設值。</summary>
 /// <remarks>必須用 set：JSON 原始碼產生器會把 init 屬性一律賦值，缺少的欄位會變成 0 而不是預設值。</remarks>
@@ -17,7 +17,7 @@ public sealed record Settings
     public IReadOnlyList<string> Exclude { get; set; } = [];
 
     public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "devmem", "config.json");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ramready", "config.json");
 
     public static Settings Load(string path)
     {
@@ -33,7 +33,7 @@ public sealed record Settings
         }
         catch (JsonException e)
         {
-            throw new DevmemException(ExitCode.InvalidArguments, $"設定檔有誤（{path}）：{e.Message}");
+            throw new RamReadyException(ExitCode.InvalidArguments, $"設定檔有誤（{path}）：{e.Message}");
         }
     }
 }

@@ -1,9 +1,9 @@
 using System.Text;
 using System.Text.Json;
-using Devmem.Core;
+using RamReady.Core;
 using Microsoft.Win32;
 
-namespace Devmem.Cli;
+namespace RamReady.Cli;
 
 public static class App
 {
@@ -42,7 +42,7 @@ public static class App
                 _ => Reclaim(options, frame, cancellation),
             };
         }
-        catch (DevmemException e)
+        catch (RamReadyException e)
         {
             result = Fail(frame, e.Code, e.Message);
         }
@@ -51,7 +51,7 @@ public static class App
             result = Fail(frame, ExitCode.InternalError, e.Message);
         }
 
-        if (json) output.WriteLine(JsonSerializer.Serialize(result, DevmemJson.Readable.Envelope));
+        if (json) output.WriteLine(JsonSerializer.Serialize(result, RamReadyJson.Readable.Envelope));
         else TextReport.Write(result, output, errors);
         return result.ExitCode;
     }
@@ -107,7 +107,7 @@ public static class App
         using var metrics = new MetricsReader();
         // CreateNew：不覆蓋既有紀錄，避免蓋掉先前的測試證據。
         using var file = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(false));
-        file.WriteLine(JsonSerializer.Serialize(frame with { Status = "recording" }, DevmemJson.Readable.Envelope));
+        file.WriteLine(JsonSerializer.Serialize(frame with { Status = "recording" }, RamReadyJson.Readable.Envelope));
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
         MemorySample? last = null;
@@ -124,7 +124,7 @@ public static class App
                         .Where(p => p.Name.Equals(process, StringComparison.OrdinalIgnoreCase) || p.Pid.ToString() == process).ToList(),
                 };
             }
-            file.WriteLine(JsonSerializer.Serialize(last, DevmemJson.Readable.MemorySample));
+            file.WriteLine(JsonSerializer.Serialize(last, RamReadyJson.Readable.MemorySample));
             file.Flush();
         }
 
@@ -137,12 +137,12 @@ public static class App
     }
 
     private const string Help = """
-        devmem                    立即全面回收
-        devmem prepare            執行測試前使用：使用率達門檻才回收一次，並回報能不能執行
-        devmem status             查看記憶體現況
-        devmem check              檢查可用記憶體是否足夠
-        devmem record             定時記錄到檔案
-        devmem reclaim            進階回收，預設只預覽
+        ramready                    立即全面回收
+        ramready prepare            執行測試前使用：使用率達門檻才回收一次，並回報能不能執行
+        ramready status             查看記憶體現況
+        ramready check              檢查可用記憶體是否足夠
+        ramready record             定時記錄到檔案
+        ramready reclaim            進階回收，預設只預覽
         各指令的選項與結束代碼請見 README.md
         """;
 
@@ -198,7 +198,7 @@ public static class App
     private static Envelope Reclaim(Options options, Envelope frame, CancellationToken cancellation)
     {
         var mechanism = options.Text("--mechanism") ?? "process-ws";
-        if (SystemWideMechanisms.Contains(mechanism)) throw new DevmemException(ExitCode.Unsupported, $"原型沒有提供全系統機制：{mechanism}");
+        if (SystemWideMechanisms.Contains(mechanism)) throw new RamReadyException(ExitCode.Unsupported, $"原型沒有提供全系統機制：{mechanism}");
         if (mechanism != "process-ws") throw Options.Invalid($"沒有這個機制：{mechanism}");
         var process = options.Text("--process");
         var all = options.Has("--all");

@@ -3,7 +3,7 @@
 # 提前停止：在輸出資料夾建立名為 stop 的空檔案，最多 5 秒內結束。
 param(
     [Parameter(Mandatory)][string]$OutDir,
-    [Parameter(Mandatory)][string]$Devmem,
+    [Parameter(Mandatory)][string]$RamReady,
     [ValidateRange(10, 3600)][int]$IntervalSeconds = 600,
     [ValidateRange(1, 168)][double]$Hours = 24
 )
@@ -19,7 +19,7 @@ $reason = 'finished'
 while ((Get-Date) -lt $end) {
     $next = (Get-Date).AddSeconds($IntervalSeconds)
     try {
-        $system = (& $Devmem check --min-available 1MB --json | ConvertFrom-Json).samples[0]
+        $system = (& $RamReady check --min-available 1MB --json | ConvertFrom-Json).samples[0]
         $list = Get-CimInstance Win32_Process -Property Name, ProcessId, ParentProcessId, CreationDate, WorkingSetSize, PrivatePageCount, KernelModeTime, UserModeTime
         $processes = @($list | ForEach-Object {
             [ordered]@{

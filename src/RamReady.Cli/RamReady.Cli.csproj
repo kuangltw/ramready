@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <AssemblyName>devmem</AssemblyName>
-    <RootNamespace>Devmem.Cli</RootNamespace>
+    <AssemblyName>ramready</AssemblyName>
+    <RootNamespace>RamReady.Cli</RootNamespace>
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Devmem.Core/Devmem.Core.csproj" />
+    <ProjectReference Include="../RamReady.Core/RamReady.Core.csproj" />
   </ItemGroup>
 </Project>

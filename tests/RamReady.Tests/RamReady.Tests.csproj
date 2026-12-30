@@ -9,7 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
-    <ProjectReference Include="../../src/Devmem.Cli/Devmem.Cli.csproj" />
-    <ProjectReference Include="../Devmem.TestTarget/Devmem.TestTarget.csproj" />
+    <ProjectReference Include="../../src/RamReady.Cli/RamReady.Cli.csproj" />
+    <ProjectReference Include="../RamReady.TestTarget/RamReady.TestTarget.csproj" />
   </ItemGroup>
 </Project>

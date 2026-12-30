@@ -1,6 +1,6 @@
-using Devmem.Core;
+using RamReady.Core;
 
-namespace Devmem.Tests;
+namespace RamReady.Tests;
 
 public sealed class PreparerTests
 {
@@ -82,7 +82,7 @@ public sealed class PreparerTests
     [Fact]
     public void 別的代理正在回收時等待它的效果()
     {
-        _failure = new DevmemException(ExitCode.Busy, "");
+        _failure = new RamReadyException(ExitCode.Busy, "");
         var (code, info, _) = Run(95, 90, 60);
         Assert.Equal((ExitCode.Success, false), (code, info.Reclaimed));
     }
@@ -90,7 +90,7 @@ public sealed class PreparerTests
 
 public sealed class SettingsTests : IDisposable
 {
-    private readonly string _folder = Directory.CreateTempSubdirectory("devmem-test").FullName;
+    private readonly string _folder = Directory.CreateTempSubdirectory("ramready-test").FullName;
 
     private Settings Load(string? json)
     {
@@ -119,7 +119,7 @@ public sealed class SettingsTests : IDisposable
     [InlineData("""{"exclude": null}""")]
     [InlineData("""{"exclude": [""]}""")]
     public void 內容有誤時報錯(string json) =>
-        Assert.Equal(ExitCode.InvalidArguments, Assert.Throws<DevmemException>(() => Load(json)).Code);
+        Assert.Equal(ExitCode.InvalidArguments, Assert.Throws<RamReadyException>(() => Load(json)).Code);
 
     [Fact]
     public void 全面回收的時間不會被單一程序的紀錄清掉()

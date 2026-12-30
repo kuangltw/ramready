@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Devmem.Core;
+namespace RamReady.Core;
 
 public static class ByteSize
 {

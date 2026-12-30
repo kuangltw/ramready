@@ -1,13 +1,13 @@
-using Devmem.Core;
+using RamReady.Core;
 
-namespace Devmem.Tests;
+namespace RamReady.Tests;
 
 public sealed class ReclaimerTests : IDisposable
 {
-    private readonly string _folder = Directory.CreateTempSubdirectory("devmem-test").FullName;
+    private readonly string _folder = Directory.CreateTempSubdirectory("ramready-test").FullName;
     private readonly FakeProcesses _processes = new();
     private readonly FakeClock _clock = new();
-    private readonly string _mutex = @"Local\devmem-test-" + Guid.NewGuid();
+    private readonly string _mutex = @"Local\ramready-test-" + Guid.NewGuid();
     private readonly List<double> _waits = [];
 
     private string StorePath => Path.Combine(_folder, "cooldown.json");
@@ -20,7 +20,7 @@ public sealed class ReclaimerTests : IDisposable
         new Reclaimer(_processes, new FakeMetrics(), new CooldownStore(StorePath, TimeSpan.FromSeconds(120), _clock), (_, _) => { }, _mutex)
             .Run(new(null, false, execute, TimeSpan.Zero) { Exclude = exclude }, token);
 
-    private ExitCode Error(Action action) => Assert.Throws<DevmemException>(action).Code;
+    private ExitCode Error(Action action) => Assert.Throws<RamReadyException>(action).Code;
 
     public void Dispose() => Directory.Delete(_folder, true);
 
@@ -78,8 +78,8 @@ public sealed class ReclaimerTests : IDisposable
     [Fact]
     public void 不能回收自己()
     {
-        _processes.Add(Environment.ProcessId, "devmem");
-        Assert.Equal(ExitCode.TargetProtected, Error(() => Run("devmem")));
+        _processes.Add(Environment.ProcessId, "ramready");
+        Assert.Equal(ExitCode.TargetProtected, Error(() => Run("ramready")));
     }
 
     [Fact]

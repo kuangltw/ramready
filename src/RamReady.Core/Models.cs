@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Devmem.Core;
+namespace RamReady.Core;
 
 /// <summary>
 /// 結束代碼必須在 0～255：WSL 只收到低 8 位元，256 會變成 0（成功）。
@@ -23,7 +23,7 @@ public enum ExitCode
 }
 
 /// <summary>帶有結束代碼的預期錯誤，由 CLI 統一轉成輸出。</summary>
-public sealed class DevmemException(ExitCode code, string message) : Exception(message)
+public sealed class RamReadyException(ExitCode code, string message) : Exception(message)
 {
     public ExitCode Code { get; } = code;
 }
@@ -116,10 +116,10 @@ public sealed record Envelope
 [JsonSerializable(typeof(Envelope))]
 [JsonSerializable(typeof(MemorySample))]
 [JsonSerializable(typeof(Dictionary<string, DateTimeOffset>))]
-public sealed partial class DevmemJson : JsonSerializerContext
+public sealed partial class RamReadyJson : JsonSerializerContext
 {
     /// <summary>中文不跳脫，方便直接閱讀；輸出只進終端與檔案，不嵌入 HTML。</summary>
-    public static DevmemJson Readable { get; } = new(new JsonSerializerOptions
+    public static RamReadyJson Readable { get; } = new(new JsonSerializerOptions
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,

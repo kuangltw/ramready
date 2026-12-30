@@ -1,6 +1,6 @@
-using Devmem.Core;
+using RamReady.Core;
 
-namespace Devmem.Tests;
+namespace RamReady.Tests;
 
 internal sealed class FakeTarget(DateTimeOffset startedAt) : IProcessTarget
 {

@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace Devmem.Core;
+namespace RamReady.Core;
 
 public interface IMetricsReader : IDisposable
 {
