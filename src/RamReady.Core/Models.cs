@@ -88,7 +88,10 @@ public sealed record OsInfo(string Build);
 
 public sealed record CheckInfo(ulong? MinAvailableBytes, bool? AvailableOk, ulong? MinCommitHeadroomBytes, ulong CommitHeadroomBytes, bool? CommitOk);
 
-/// <summary>所有指令共用的輸出外層；同一主版號只增加欄位。</summary>
+/// <summary>
+/// 所有指令共用的輸出外層；同一主版號只增加欄位。
+/// 不適用的欄位直接省略，減少 AI 代理讀取的內容；samples 內的 null 則表示讀不到。
+/// </summary>
 public sealed record Envelope
 {
     public string SchemaVersion { get; init; } = "1.0";
@@ -98,17 +101,28 @@ public sealed record Envelope
     public DateTimeOffset StartedAt { get; init; }
     public required OsInfo Os { get; init; }
     public bool Elevated { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Mechanism { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? DryRun { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CheckInfo? Check { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PrepareInfo? Prepare { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReclaimSummary? Summary { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<TargetResult>? Targets { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? DurationMs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ReclaimDelta>? Deltas { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<MemorySample>? Samples { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OutputFile { get; init; }
     public IReadOnlyList<string> Warnings { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ErrorInfo? Error { get; init; }
 }
 

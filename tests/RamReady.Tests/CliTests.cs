@@ -60,6 +60,21 @@ public class CliTests
     [InlineData("prepare", "--execute")]
     public void 打錯選項時報錯而不是回收(params string[] args) => Assert.Equal(2, Run(args).Code);
 
+    [Theory]
+    [InlineData(null, "zh-TW", true)]
+    [InlineData("", "en-US", false)]
+    [InlineData("en", "zh-TW", false)]
+    [InlineData("zh", "en-US", true)]
+    public void 依地區或環境變數決定語言(string? setting, string locale, bool chinese) => Assert.Equal(chinese, Lang.Detect(setting, locale));
+
+    [Fact]
+    public void 顯示版本()
+    {
+        var output = new StringWriter();
+        Assert.Equal(0, App.Run(["--version"], output, new StringWriter(), default));
+        Assert.Matches(@"^\d+\.\d+\.\d+\s*$", output.ToString());
+    }
+
     [Fact]
     public void 說明不會執行任何動作()
     {
@@ -75,7 +90,7 @@ public class CliTests
         Assert.Equal(0, code);
         Assert.Equal("1.0", json.GetProperty("schemaVersion").GetString());
         Assert.Equal(3, json.GetProperty("samples")[0].GetProperty("processes").GetArrayLength());
-        Assert.Equal(JsonValueKind.Null, json.GetProperty("error").ValueKind);
+        Assert.False(json.TryGetProperty("error", out _), "不適用的欄位應省略");
     }
 
     [Fact]

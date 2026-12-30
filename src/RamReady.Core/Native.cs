@@ -94,6 +94,17 @@ internal static partial class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool GetProcessTimes(SafeProcessHandle process, out long creation, out long exit, out long kernel, out long user);
 
+    [LibraryImport("kernel32.dll")]
+    private static unsafe partial int GetUserDefaultLocaleName(char* name, int length);
+
+    /// <summary>例如 zh-TW。專案啟用 InvariantGlobalization，CultureInfo 讀不到使用者的地區設定。</summary>
+    internal static unsafe string UserLocale()
+    {
+        var buffer = stackalloc char[85];
+        var length = GetUserDefaultLocaleName(buffer, 85);
+        return length > 1 ? new string(buffer, 0, length - 1) : "";
+    }
+
     [LibraryImport("user32.dll")]
     internal static partial nint GetForegroundWindow();
 

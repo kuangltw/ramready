@@ -1,5 +1,7 @@
 using System.Diagnostics;
 
+using static RamReady.Core.Lang;
+
 namespace RamReady.Core;
 
 /// <summary>Process 為 null 表示全面回收；Exclude 只在全面回收時使用，可以是名稱或 PID。</summary>
@@ -49,15 +51,15 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
     {
         var matches = all.Where(p => Matches(p, selector)).ToList();
 
-        if (matches.Count == 0) throw new RamReadyException(ExitCode.TargetNotResolved, $"找不到程序：{selector}");
+        if (matches.Count == 0) throw new RamReadyException(ExitCode.TargetNotResolved, T($"No such process: {selector}", $"找不到程序：{selector}"));
         if (matches.Count > 1 && !allMatching)
         {
             throw new RamReadyException(ExitCode.TargetNotResolved,
-                $"「{selector}」對應 {matches.Count} 個程序（PID {string.Join("、", matches.Select(m => m.Pid))}）；請改用 PID，或加上 --all-matching");
+                T($"\"{selector}\" matches {matches.Count} processes (PID {string.Join(", ", matches.Select(m => m.Pid))}); use a PID or add --all-matching", $"「{selector}」對應 {matches.Count} 個程序（PID {string.Join("、", matches.Select(m => m.Pid))}）；請改用 PID，或加上 --all-matching"));
         }
         if (matches.All(m => ProtectedProcesses.Contains(m.Pid, m.Name)))
         {
-            throw new RamReadyException(ExitCode.TargetProtected, $"受保護的程序不能回收：{selector}");
+            throw new RamReadyException(ExitCode.TargetProtected, T($"This process is protected: {selector}", $"受保護的程序不能回收：{selector}"));
         }
         return matches;
     }
@@ -83,7 +85,7 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
                 // 前一個執行異常結束；鎖已轉移給我們，沒有需要修復的共用狀態。
                 owned = true;
             }
-            if (!owned) throw new RamReadyException(ExitCode.Busy, "另一個 ramready 正在回收");
+            if (!owned) throw new RamReadyException(ExitCode.Busy, T("Another ramready is already reclaiming", "另一個 ramready 正在回收"));
             return ExecuteLocked(request, plan, cancellation);
         }
         finally
@@ -96,10 +98,10 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
     {
         if (request.All && cooldown.RemainingAll() is { } left)
         {
-            throw new RamReadyException(ExitCode.Busy, $"距離上次全面回收太近，請等 {Math.Ceiling(left.TotalSeconds)} 秒");
+            throw new RamReadyException(ExitCode.Busy, T($"Memory was reclaimed a moment ago; wait {Math.Ceiling(left.TotalSeconds)} s", $"距離上次全面回收太近，請等 {Math.Ceiling(left.TotalSeconds)} 秒"));
         }
         // 先等一秒，讓執行前的速率欄位有基準。
-        if (!TryWait(TimeSpan.FromSeconds(1), cancellation)) throw new RamReadyException(ExitCode.Timeout, "尚未執行回收就已逾時或取消");
+        if (!TryWait(TimeSpan.FromSeconds(1), cancellation)) throw new RamReadyException(ExitCode.Timeout, T("Timed out or cancelled before anything was reclaimed", "尚未執行回收就已逾時或取消"));
         var before = metrics.Read(-1);
         if (request.All) cooldown.MarkAll();
 
@@ -132,7 +134,7 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
         }
 
         var warnings = Warnings(results, plan);
-        if (interrupted) warnings.Add("逾時或取消：已完成的回收無法撤回，後續觀察不完整");
+        if (interrupted) warnings.Add(T("Timed out or cancelled: finished trims cannot be undone, and the observation is incomplete", "逾時或取消：已完成的回收無法撤回，後續觀察不完整"));
         var code = interrupted ? ExitCode.Timeout : Summarize(results, "ok", request.All);
         // 沒有任何回收時，差值只是系統自然波動，不列出以免被誤讀成效果。
         IReadOnlyList<ReclaimDelta> deltas = reclaimed ? samples.Skip(1).Select(s => Delta(before, s)).ToList() : [];
@@ -210,10 +212,10 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
     {
         var warnings = new List<string>();
         // 排除名稱打錯時，使用者以為受保護的程式其實會被回收，必須提醒。
-        foreach (var unused in plan.Exclude.Where(e => !plan.Matches.Any(m => Matches(m, e)))) warnings.Add($"--exclude 沒有對應到任何程序：{unused}");
-        if (results.Count(r => r.Result == "accessDenied") is > 0 and var denied) warnings.Add($"有 {denied} 個程序因權限不足無法處理");
-        if (results.Any(r => r.Foreground)) warnings.Add("目標包含前景程序，回收後可能短暫卡頓");
-        if (results.Any(r => r.Result == "protected")) warnings.Add("已略過受保護的程序");
+        foreach (var unused in plan.Exclude.Where(e => !plan.Matches.Any(m => Matches(m, e)))) warnings.Add(T($"--exclude matches no running process: {unused}", $"--exclude 沒有對應到任何程序：{unused}"));
+        if (results.Count(r => r.Result == "accessDenied") is > 0 and var denied) warnings.Add(T($"{denied} processes were skipped because access was denied", $"有 {denied} 個程序因權限不足無法處理"));
+        if (results.Any(r => r.Foreground)) warnings.Add(T("The foreground program is included and may stutter briefly", "目標包含前景程序，回收後可能短暫卡頓"));
+        if (results.Any(r => r.Result == "protected")) warnings.Add(T("Protected processes were skipped", "已略過受保護的程序"));
         return warnings;
     }
 

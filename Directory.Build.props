@@ -7,5 +7,11 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <InvariantGlobalization>true</InvariantGlobalization>
     <Version>0.1.0</Version>
+    <Authors>kuang</Authors>
+    <Copyright>Copyright (c) 2026 kuang</Copyright>
+    <Description>Lets AI coding agents reclaim RAM on Windows and check that there is room before a heavy job.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/kuangltw/ramready</RepositoryUrl>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 </Project>

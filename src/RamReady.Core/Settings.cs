@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using static RamReady.Core.Lang;
+
 namespace RamReady.Core;
 
 /// <summary>使用者設定。檔案不存在時用預設值；內容有誤時報錯，不默默改用預設值。</summary>
@@ -25,15 +27,15 @@ public sealed record Settings
         try
         {
             var settings = JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJson.Default.Settings)
-                ?? throw new JsonException("內容是 null");
-            if (settings.MaxLoadPercent is < 1 or > 99) throw new JsonException("maxLoadPercent 必須是 1 到 99");
-            if (settings.ReclaimIntervalMinutes is < 2 or > 1440) throw new JsonException("reclaimIntervalMinutes 必須是 2 到 1440");
-            if (settings.Exclude is null || settings.Exclude.Any(string.IsNullOrWhiteSpace)) throw new JsonException("exclude 必須是程序名稱的清單");
+                ?? throw new JsonException(T("the content is null", "內容是 null"));
+            if (settings.MaxLoadPercent is < 1 or > 99) throw new JsonException(T("maxLoadPercent must be from 1 to 99", "maxLoadPercent 必須是 1 到 99"));
+            if (settings.ReclaimIntervalMinutes is < 2 or > 1440) throw new JsonException(T("reclaimIntervalMinutes must be from 2 to 1440", "reclaimIntervalMinutes 必須是 2 到 1440"));
+            if (settings.Exclude is null || settings.Exclude.Any(string.IsNullOrWhiteSpace)) throw new JsonException(T("exclude must be a list of process names", "exclude 必須是程序名稱的清單"));
             return settings;
         }
         catch (JsonException e)
         {
-            throw new RamReadyException(ExitCode.InvalidArguments, $"設定檔有誤（{path}）：{e.Message}");
+            throw new RamReadyException(ExitCode.InvalidArguments, T($"Invalid settings file ({path}): {e.Message}", $"設定檔有誤（{path}）：{e.Message}"));
         }
     }
 }

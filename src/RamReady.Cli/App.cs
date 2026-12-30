@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using RamReady.Core;
+using static RamReady.Core.Lang;
 using Microsoft.Win32;
 
 namespace RamReady.Cli;
@@ -14,6 +15,11 @@ public static class App
         if (args is ["--help"] or ["-h"] or ["help"])
         {
             output.WriteLine(Help);
+            return 0;
+        }
+        if (args is ["--version"])
+        {
+            output.WriteLine(typeof(App).Assembly.GetName().Version?.ToString(3));
             return 0;
         }
         var json = args.Contains("--json");
@@ -75,7 +81,7 @@ public static class App
     {
         var minAvailable = options.Size("--min-available");
         var minHeadroom = options.Size("--min-commit-headroom");
-        if (minAvailable is null && minHeadroom is null) throw Options.Invalid("check 至少要指定 --min-available 或 --min-commit-headroom");
+        if (minAvailable is null && minHeadroom is null) throw Options.Invalid(T("check needs --min-available or --min-commit-headroom", "check 至少要指定 --min-available 或 --min-commit-headroom"));
         using var metrics = new MetricsReader();
         var sample = metrics.Read(0);
         var (code, info) = Evaluate(sample, minAvailable, minHeadroom);
@@ -132,25 +138,35 @@ public static class App
         {
             OutputFile = path,
             Samples = last is null ? [] : [last],
-            Warnings = cancellation.IsCancellationRequested ? ["已提前停止，檔案保留到停止前的紀錄"] : [],
+            Warnings = cancellation.IsCancellationRequested ? [T("Stopped early; the file keeps the samples taken so far", "已提前停止，檔案保留到停止前的紀錄")] : [],
         };
     }
 
-    private const string Help = """
+    private static string Help => T("""
+        ramready                    Trim every process now
+        ramready prepare            Before a heavy job: trim once if memory is too full, then report whether to start
+        ramready status             Show memory use
+        ramready check              Check whether enough memory is available
+        ramready record             Write samples to a file
+        ramready reclaim            Advanced trimming; previews by default
+        ramready --version          Show the version
+        Options and exit codes: https://github.com/kuangltw/ramready
+        """, """
         ramready                    立即全面回收
-        ramready prepare            執行測試前使用：使用率達門檻才回收一次，並回報能不能執行
+        ramready prepare            執行測試前使用：太滿才回收一次，並回報能不能執行
         ramready status             查看記憶體現況
         ramready check              檢查可用記憶體是否足夠
         ramready record             定時記錄到檔案
         ramready reclaim            進階回收，預設只預覽
-        各指令的選項與結束代碼請見 README.md
-        """;
+        ramready --version          顯示版本
+        選項與結束代碼：https://github.com/kuangltw/ramready
+        """);
 
     private static IReadOnlyList<string> Excluded(Options options)
     {
         if (options.Text("--exclude") is not { } text) return Settings.Load(Settings.DefaultPath).Exclude;
         var names = text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return names.Length > 0 ? names : throw Options.Invalid("--exclude 沒有指定任何程序");
+        return names.Length > 0 ? names : throw Options.Invalid(T("--exclude names no process", "--exclude 沒有指定任何程序"));
     }
 
     private static CooldownStore Cooldown() => new(CooldownStore.DefaultPath, TimeSpan.FromSeconds(120), TimeProvider.System);
@@ -198,15 +214,15 @@ public static class App
     private static Envelope Reclaim(Options options, Envelope frame, CancellationToken cancellation)
     {
         var mechanism = options.Text("--mechanism") ?? "process-ws";
-        if (SystemWideMechanisms.Contains(mechanism)) throw new RamReadyException(ExitCode.Unsupported, $"原型沒有提供全系統機制：{mechanism}");
-        if (mechanism != "process-ws") throw Options.Invalid($"沒有這個機制：{mechanism}");
+        if (SystemWideMechanisms.Contains(mechanism)) throw new RamReadyException(ExitCode.Unsupported, T($"This system-wide mechanism is not provided: {mechanism}", $"原型沒有提供全系統機制：{mechanism}"));
+        if (mechanism != "process-ws") throw Options.Invalid(T($"Unknown mechanism: {mechanism}", $"沒有這個機制：{mechanism}"));
         var process = options.Text("--process");
         var all = options.Has("--all");
-        if (all == (process is not null)) throw Options.Invalid("reclaim 必須指定 --all 或 --process 其中一個");
-        if (all && options.Has("--all-matching")) throw Options.Invalid("--all-matching 只能搭配 --process");
-        if (!all && options.Has("--exclude")) throw Options.Invalid("--exclude 只能搭配 --all");
+        if (all == (process is not null)) throw Options.Invalid(T("reclaim needs exactly one of --all or --process", "reclaim 必須指定 --all 或 --process 其中一個"));
+        if (all && options.Has("--all-matching")) throw Options.Invalid(T("--all-matching only works with --process", "--all-matching 只能搭配 --process"));
+        if (!all && options.Has("--exclude")) throw Options.Invalid(T("--exclude only works with --all", "--exclude 只能搭配 --all"));
         var exclude = all ? Excluded(options) : [];
-        if (options.Has("--execute") && options.Has("--dry-run")) throw Options.Invalid("--execute 與 --dry-run 不能同時使用");
+        if (options.Has("--execute") && options.Has("--dry-run")) throw Options.Invalid(T("--execute and --dry-run cannot be combined", "--execute 與 --dry-run 不能同時使用"));
         var execute = options.Has("--execute");
         var observe = options.Integer("--observe", 60, 0, 300);
         var timeout = options.Integer("--timeout", observe + 30, 1, 3600);
@@ -242,7 +258,7 @@ public static class App
 
     private static List<string> MissingFields(MemorySample sample) =>
         sample.StandbyBytes is null || sample.ModifiedBytes is null || sample.FreeZeroBytes is null
-            ? ["部分效能計數器讀不到，欄位以 null 表示"]
+            ? [T("Some performance counters could not be read; those fields are null", "部分效能計數器讀不到，欄位以 null 表示")]
             : [];
 
     private static string OsBuild()
