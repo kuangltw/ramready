@@ -62,7 +62,7 @@ public sealed record TargetResult
     public required int Pid { get; init; }
     public required string Name { get; init; }
     public DateTimeOffset? StartedAt { get; init; }
-    /// <summary>ready（預覽可執行）、ok、protected、accessDenied、exited、cooldown、failed、skipped。</summary>
+    /// <summary>ready（預覽可執行）、ok、protected、excluded、accessDenied、exited、cooldown、failed、skipped。</summary>
     public required string Result { get; init; }
     public bool Foreground { get; init; }
     public ulong? WorkingSetBeforeBytes { get; init; }
@@ -74,6 +74,13 @@ public sealed record TargetResult
 
 /// <summary>最後一次取樣減去執行前的差值；刻意不提供單一的「已釋放」數字。</summary>
 public sealed record ReclaimDelta(double OffsetSec, long AvailableBytes, long? StandbyBytes, long? ModifiedBytes, long CommitBytes, long? CompressionBytes);
+
+/// <summary>
+/// 各結果的程序數與工作集合計。工作集包含程序間共用的頁面，加總會重複計算，只能當作上限。
+/// </summary>
+public sealed record ReclaimSummary(IReadOnlyDictionary<string, ResultTotal> Results);
+
+public sealed record ResultTotal(int Processes, ulong WorkingSetBytes);
 
 public sealed record ErrorInfo(string Code, string Message);
 
@@ -94,6 +101,7 @@ public sealed record Envelope
     public string? Mechanism { get; init; }
     public bool? DryRun { get; init; }
     public CheckInfo? Check { get; init; }
+    public ReclaimSummary? Summary { get; init; }
     public IReadOnlyList<TargetResult>? Targets { get; init; }
     public double? DurationMs { get; init; }
     public IReadOnlyList<ReclaimDelta>? Deltas { get; init; }

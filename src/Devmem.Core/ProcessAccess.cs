@@ -7,8 +7,9 @@ namespace Devmem.Core;
 public static class ProcessList
 {
     /// <summary>列出所有程序。Process 類別以系統查詢取得數據，不需要開啟各程序。</summary>
-    public static IReadOnlyList<ProcessSample> Snapshot()
+    public static ProcessSnapshot Snapshot()
     {
+        var takenAt = DateTimeOffset.UtcNow;
         var result = new List<ProcessSample>();
         foreach (var process in Process.GetProcesses())
         {
@@ -24,7 +25,7 @@ public static class ProcessList
                 }
             }
         }
-        return result;
+        return new(takenAt, result);
     }
 
     internal static ulong? CompressionWorkingSet()
@@ -44,13 +45,14 @@ public static class ProcessList
     }
 }
 
+/// <summary>TakenAt 是列舉開始前的時間，用來判斷 PID 之後是否換成別的程序。</summary>
+public sealed record ProcessSnapshot(DateTimeOffset TakenAt, IReadOnlyList<ProcessSample> Processes);
+
 /// <summary>開啟失敗時 Target 為 null，Win32Error 為原因。</summary>
 public readonly record struct OpenResult(IProcessTarget? Target, int Win32Error);
 
 public interface IProcessTarget : IDisposable
 {
-    /// <summary>不含 .exe 的名稱，取自已開啟的程序。</summary>
-    string? ImageName { get; }
     DateTimeOffset StartedAt { get; }
     (ulong WorkingSet, ulong Private)? ReadMemory();
     /// <summary>將頁面移出工作集。成功傳回 0，否則為 Win32 錯誤碼。不讀寫程序內容。</summary>
@@ -59,14 +61,14 @@ public interface IProcessTarget : IDisposable
 
 public interface IProcessAccess
 {
-    IReadOnlyList<ProcessSample> Snapshot();
+    ProcessSnapshot Snapshot();
     int ForegroundPid();
     OpenResult Open(int pid);
 }
 
 public sealed class ProcessAccess : IProcessAccess
 {
-    public IReadOnlyList<ProcessSample> Snapshot() => ProcessList.Snapshot();
+    public ProcessSnapshot Snapshot() => ProcessList.Snapshot();
 
     public int ForegroundPid() => ProcessList.ForegroundPid();
 
@@ -92,20 +94,6 @@ public sealed class ProcessAccess : IProcessAccess
     private sealed class Target(SafeProcessHandle handle, DateTimeOffset startedAt) : IProcessTarget
     {
         public DateTimeOffset StartedAt { get; } = startedAt;
-
-        public string? ImageName { get; } = ReadImageName(handle);
-
-        private static unsafe string? ReadImageName(SafeProcessHandle handle)
-        {
-            var buffer = new char[32768];
-            var length = (uint)buffer.Length;
-            fixed (char* pointer = buffer)
-            {
-                return Native.QueryFullProcessImageName(handle, 0, pointer, ref length)
-                    ? Path.GetFileNameWithoutExtension(new string(buffer, 0, (int)length))
-                    : null;
-            }
-        }
 
         public (ulong WorkingSet, ulong Private)? ReadMemory()
         {

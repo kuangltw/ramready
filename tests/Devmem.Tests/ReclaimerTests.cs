@@ -16,6 +16,10 @@ public sealed class ReclaimerTests : IDisposable
         new Reclaimer(_processes, new FakeMetrics(), new CooldownStore(StorePath, TimeSpan.FromSeconds(120), _clock), (d, _) => _waits.Add(d.TotalSeconds), _mutex)
             .Run(new(process, all, execute, TimeSpan.FromSeconds(observe)), token);
 
+    private ReclaimOutcome RunAll(bool execute = true, CancellationToken token = default, params string[] exclude) =>
+        new Reclaimer(_processes, new FakeMetrics(), new CooldownStore(StorePath, TimeSpan.FromSeconds(120), _clock), (_, _) => { }, _mutex)
+            .Run(new(null, false, execute, TimeSpan.Zero) { Exclude = exclude }, token);
+
     private ExitCode Error(Action action) => Assert.Throws<DevmemException>(action).Code;
 
     public void Dispose() => Directory.Delete(_folder, true);
@@ -87,7 +91,7 @@ public sealed class ReclaimerTests : IDisposable
     [Fact]
     public void PID_已換成別的程式時不回收()
     {
-        var target = _processes.Add(10, "game", actualImage: "other");
+        var target = _processes.Add(10, "game", startedAt: _processes.TakenAt.AddSeconds(1));
         Assert.Equal(ExitCode.TargetNotResolved, Run("game").Code);
         Assert.Equal(0, target.EmptyCalls);
     }
@@ -181,6 +185,93 @@ public sealed class ReclaimerTests : IDisposable
         var target = _processes.Add(10, "game");
         Assert.Equal(ExitCode.Timeout, Error(() => Run("game", token: new CancellationToken(true))));
         Assert.Equal(0, target.EmptyCalls);
+    }
+
+    [Fact]
+    public void 全面預覽不會執行回收()
+    {
+        var a = _processes.Add(10, "game");
+        var b = _processes.Add(11, "chrome");
+        var outcome = RunAll(execute: false);
+        Assert.Equal(ExitCode.Success, outcome.Code);
+        Assert.All(outcome.Targets, t => Assert.Equal("ready", t.Result));
+        Assert.Equal(0, a.EmptyCalls + b.EmptyCalls);
+        Assert.False(File.Exists(StorePath));
+    }
+
+    [Fact]
+    public void 全面回收處理每個程序_但不碰受保護與排除的()
+    {
+        var game = _processes.Add(10, "game");
+        var chrome = _processes.Add(11, "chrome");
+        _processes.Add(12, "vmmemWSL");
+        _processes.Add(13, "Code");
+        _processes.Add(14, "node");
+        _processes.Add(15, "node");
+        var outcome = RunAll(exclude: ["code.exe", "14"]);
+        Assert.Equal(["ok", "ok", "protected", "excluded", "excluded", "ok"], outcome.Targets.Select(t => t.Result));
+        Assert.Equal((1, 1), (game.EmptyCalls, chrome.EmptyCalls));
+        Assert.Equal([10, 11, 15], _processes.Opened);
+        Assert.Equal(ExitCode.Success, outcome.Code);
+    }
+
+    [Fact]
+    public void 排除名稱沒對應到程序時提出警告()
+    {
+        _processes.Add(10, "game");
+        Assert.Contains(RunAll(execute: false, exclude: ["chorme"]).Warnings, w => w.Contains("chorme"));
+    }
+
+    [Fact]
+    public void 全面回收遇到權限不足仍算成功_但會說明數量()
+    {
+        _processes.Add(10, "game");
+        _processes.Add(11, "service");
+        _processes.OpenErrors[11] = 5;
+        var outcome = RunAll();
+        Assert.Equal(ExitCode.Success, outcome.Code);
+        Assert.Contains(outcome.Warnings, w => w.Contains("1 個程序因權限不足"));
+    }
+
+    [Fact]
+    public void 全面回收有系統呼叫失敗時回報部分成功()
+    {
+        _processes.Add(10, "game");
+        _processes.Add(11, "broken").Error = 1450;
+        Assert.Equal(ExitCode.PartialSuccess, RunAll().Code);
+    }
+
+    [Fact]
+    public void 全面回收後在冷卻期間擋下重複執行與單一程序()
+    {
+        var game = _processes.Add(10, "game");
+        RunAll();
+        Assert.Equal(ExitCode.Busy, Error(() => RunAll()));
+        Assert.Equal(ExitCode.Busy, Run("game").Code);
+        Assert.Equal(1, game.EmptyCalls);
+        _clock.Now += TimeSpan.FromSeconds(120);
+        Assert.Equal(ExitCode.Success, RunAll().Code);
+    }
+
+    [Fact]
+    public void 全面回收之後才啟動的程序不受冷卻影響()
+    {
+        _processes.Add(10, "game");
+        RunAll();
+        _clock.Now += TimeSpan.FromSeconds(10);
+        _processes.TakenAt = _clock.Now;
+        _processes.Add(11, "test", startedAt: _clock.Now.AddSeconds(-5));
+        Assert.Equal(ExitCode.Success, Run("test").Code);
+    }
+
+    [Fact]
+    public void 剛單獨回收過的程序在全面回收時略過()
+    {
+        var game = _processes.Add(10, "game");
+        _processes.Add(11, "chrome");
+        Run("game");
+        Assert.Equal(["cooldown", "ok"], RunAll().Targets.Select(t => t.Result));
+        Assert.Equal(1, game.EmptyCalls);
     }
 
     [Fact]

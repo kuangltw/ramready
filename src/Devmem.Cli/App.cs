@@ -59,7 +59,7 @@ public static class App
         Thread.Sleep(1000);
         var sample = metrics.Read(0) with
         {
-            Processes = ProcessList.Snapshot().OrderByDescending(p => p.WorkingSetBytes).Take(top).ToList(),
+            Processes = ProcessList.Snapshot().Processes.OrderByDescending(p => p.WorkingSetBytes).Take(top).ToList(),
         };
         return frame with { Samples = [sample], Warnings = MissingFields(sample) };
     }
@@ -113,7 +113,7 @@ public static class App
             {
                 last = last with
                 {
-                    Processes = ProcessList.Snapshot()
+                    Processes = ProcessList.Snapshot().Processes
                         .Where(p => p.Name.Equals(process, StringComparison.OrdinalIgnoreCase) || p.Pid.ToString() == process).ToList(),
                 };
             }
@@ -131,10 +131,16 @@ public static class App
 
     private static Envelope Reclaim(Options options, Envelope frame, CancellationToken cancellation)
     {
-        var mechanism = options.Required("--mechanism");
+        var mechanism = options.Text("--mechanism") ?? "process-ws";
         if (SystemWideMechanisms.Contains(mechanism)) throw new DevmemException(ExitCode.Unsupported, $"原型沒有提供全系統機制：{mechanism}");
         if (mechanism != "process-ws") throw Options.Invalid($"沒有這個機制：{mechanism}");
-        var process = options.Required("--process");
+        var process = options.Text("--process");
+        var all = options.Has("--all");
+        if (all == (process is not null)) throw Options.Invalid("reclaim 必須指定 --all 或 --process 其中一個");
+        if (all && options.Has("--all-matching")) throw Options.Invalid("--all-matching 只能搭配 --process");
+        if (!all && options.Has("--exclude")) throw Options.Invalid("--exclude 只能搭配 --all");
+        var exclude = (options.Text("--exclude") ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (options.Has("--exclude") && exclude.Length == 0) throw Options.Invalid("--exclude 沒有指定任何程序");
         if (options.Has("--execute") && options.Has("--dry-run")) throw Options.Invalid("--execute 與 --dry-run 不能同時使用");
         var execute = options.Has("--execute");
         var observe = options.Integer("--observe", 60, 0, 300);
@@ -145,20 +151,27 @@ public static class App
         using var metrics = new MetricsReader();
         var cooldown = new CooldownStore(CooldownStore.DefaultPath, TimeSpan.FromSeconds(120), TimeProvider.System);
         var reclaimer = new Reclaimer(new ProcessAccess(), metrics, cooldown, (duration, token) => token.WaitHandle.WaitOne(duration));
-        var outcome = reclaimer.Run(new(process, options.Has("--all-matching"), execute, TimeSpan.FromSeconds(observe)), deadline.Token);
+        var request = new ReclaimRequest(process, options.Has("--all-matching"), execute, TimeSpan.FromSeconds(observe)) { Exclude = exclude };
+        var outcome = reclaimer.Run(request, deadline.Token);
         return frame with
         {
             Status = outcome.Code == ExitCode.Success ? "completed" : "incomplete",
             ExitCode = (int)outcome.Code,
             Mechanism = mechanism,
             DryRun = !execute,
-            Targets = outcome.Targets,
+            Summary = Summarize(outcome.Targets),
+            // 全面回收有數百個程序，明細預設不輸出，避免佔用代理的上下文。
+            Targets = !all || options.Has("--details") ? outcome.Targets : null,
             DurationMs = outcome.DurationMs,
             Samples = outcome.Samples,
             Deltas = outcome.Deltas,
             Warnings = outcome.Warnings,
         };
     }
+
+    private static ReclaimSummary Summarize(IReadOnlyList<TargetResult> targets) => new(targets
+        .GroupBy(t => t.Result)
+        .ToDictionary(g => g.Key, g => new ResultTotal(g.Count(), g.Aggregate(0UL, (sum, t) => sum + (t.WorkingSetBeforeBytes ?? 0)))));
 
     private static List<string> MissingFields(MemorySample sample) =>
         sample.StandbyBytes is null || sample.ModifiedBytes is null || sample.FreeZeroBytes is null

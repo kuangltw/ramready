@@ -19,6 +19,10 @@ internal static class TextReport
             if (check.AvailableOk is { } a) output.WriteLine($"可用記憶體：{(a ? "足夠" : "不足")}");
             if (check.CommitOk is { } c) output.WriteLine($"認可空間：{(c ? "足夠" : "不足；回收無法解決，請關閉程式")}");
         }
+        foreach (var (name, total) in result.Summary?.Results ?? new Dictionary<string, ResultTotal>())
+        {
+            output.WriteLine($"{name}：{total.Processes} 個程序，工作集合計 {ByteSize.Format(total.WorkingSetBytes)}（含重複計算的共用頁面）");
+        }
         foreach (var target in result.Targets ?? [])
         {
             output.WriteLine($"{target.Name}（{target.Pid}）：{target.Result}，工作集 {Size(target.WorkingSetBeforeBytes)} → {Size(target.WorkingSetAfterBytes)}，私有 {Size(target.PrivateBeforeBytes)} → {Size(target.PrivateAfterBytes)}");

@@ -2,12 +2,11 @@ using Devmem.Core;
 
 namespace Devmem.Tests;
 
-internal sealed class FakeTarget(string image, DateTimeOffset startedAt) : IProcessTarget
+internal sealed class FakeTarget(DateTimeOffset startedAt) : IProcessTarget
 {
     public int EmptyCalls;
     public int Error;
     public ulong WorkingSet = 1000;
-    public string? ImageName => image;
     public DateTimeOffset StartedAt => startedAt;
     public (ulong WorkingSet, ulong Private)? ReadMemory() => (WorkingSet, 900);
 
@@ -29,13 +28,15 @@ internal sealed class FakeProcesses : IProcessAccess
     public List<int> Opened = [];
     public int Foreground;
 
-    public FakeTarget Add(int pid, string name, string? actualImage = null)
+    public DateTimeOffset TakenAt = new(2026, 12, 30, 0, 0, 0, TimeSpan.Zero);
+
+    public FakeTarget Add(int pid, string name, DateTimeOffset? startedAt = null)
     {
         List.Add(new(pid, name, 1000, 900));
-        return Targets[pid] = new(actualImage ?? name, DateTimeOffset.UnixEpoch.AddDays(pid));
+        return Targets[pid] = new(startedAt ?? DateTimeOffset.UnixEpoch.AddMinutes(pid));
     }
 
-    public IReadOnlyList<ProcessSample> Snapshot() => List;
+    public ProcessSnapshot Snapshot() => new(TakenAt, List);
     public int ForegroundPid() => Foreground;
 
     public OpenResult Open(int pid)

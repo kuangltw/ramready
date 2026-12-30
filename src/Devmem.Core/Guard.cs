@@ -28,16 +28,26 @@ public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider c
     // PID 會重複使用，必須加上啟動時間才能識別同一個程序。
     private static string Key(int pid, DateTimeOffset startedAt) => $"{pid}:{startedAt.UtcTicks}";
 
-    /// <summary>還需等待的時間；可以執行時為 null。</summary>
-    public TimeSpan? Remaining(int pid, DateTimeOffset startedAt)
-    {
-        if (!TryLoad(out var entries))
-        {
-            // 紀錄損壞時不能當作沒有紀錄，改以檔案時間保守計算；冷卻過後會自動恢復。
-            return Left(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
-        }
-        return entries.TryGetValue(Key(pid, startedAt), out var last) ? Left(last) : null;
-    }
+    // 全面回收只記一筆，不為數百個程序各寫一次檔案。
+    private const string AllKey = "all";
+
+    /// <summary>指定程序還需等待的時間；可以執行時為 null。</summary>
+    public TimeSpan? Remaining(int pid, DateTimeOffset startedAt) => Find(entries =>
+        entries.TryGetValue(Key(pid, startedAt), out var own) && Left(own) is { } left ? left
+        // 全面回收之後才啟動的程序沒有被回收過，不受影響。
+        : entries.TryGetValue(AllKey, out var all) && startedAt < all ? Left(all) : null);
+
+    /// <summary>下一次全面回收還需等待的時間。</summary>
+    public TimeSpan? RemainingAll() => Find(entries => entries.TryGetValue(AllKey, out var last) ? Left(last) : null);
+
+    /// <summary>只看該程序自己的紀錄；全面回收進行中使用，否則會被自己剛寫的紀錄擋下。</summary>
+    public TimeSpan? RemainingOwn(int pid, DateTimeOffset startedAt) =>
+        Find(entries => entries.TryGetValue(Key(pid, startedAt), out var last) ? Left(last) : null);
+
+    // 紀錄損壞時不能當作沒有紀錄，改以檔案時間保守計算；冷卻過後會自動恢復。
+    private TimeSpan? Find(Func<Dictionary<string, DateTimeOffset>, TimeSpan?> lookup) => TryLoad(out var entries)
+        ? lookup(entries)
+        : Left(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
 
     private TimeSpan? Left(DateTimeOffset last)
     {
@@ -46,12 +56,16 @@ public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider c
         return elapsed >= TimeSpan.Zero && elapsed < cooldown ? cooldown - elapsed : null;
     }
 
-    public void Mark(int pid, DateTimeOffset startedAt)
+    public void Mark(int pid, DateTimeOffset startedAt) => Write(Key(pid, startedAt));
+
+    public void MarkAll() => Write(AllKey);
+
+    private void Write(string entry)
     {
         TryLoad(out var entries);
         var now = clock.GetUtcNow();
         foreach (var key in entries.Where(e => now - e.Value >= cooldown).Select(e => e.Key).ToList()) entries.Remove(key);
-        entries[Key(pid, startedAt)] = now;
+        entries[entry] = now;
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".tmp";

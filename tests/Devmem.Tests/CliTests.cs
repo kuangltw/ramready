@@ -21,6 +21,11 @@ public class CliTests
     [InlineData("check", "--min-available", "16")]
     [InlineData("check", "--min-available")]
     [InlineData("reclaim", "--mechanism", "process-ws")]
+    [InlineData("reclaim")]
+    [InlineData("reclaim", "--all", "--process", "x")]
+    [InlineData("reclaim", "--all", "--all-matching")]
+    [InlineData("reclaim", "--all", "--exclude", ",")]
+    [InlineData("reclaim", "--process", "x", "--exclude", "y")]
     [InlineData("reclaim", "--mechanism", "magic", "--process", "x")]
     [InlineData("reclaim", "--mechanism", "process-ws", "--process", "x", "--execute", "--dry-run")]
     public void 錯誤參數一律回傳_2_且輸出仍是_JSON(params string[] args)

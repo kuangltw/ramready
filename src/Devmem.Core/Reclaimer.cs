@@ -2,7 +2,12 @@ using System.Diagnostics;
 
 namespace Devmem.Core;
 
-public sealed record ReclaimRequest(string Process, bool AllMatching, bool Execute, TimeSpan Observe);
+/// <summary>Process 為 null 表示全面回收；Exclude 只在全面回收時使用，可以是名稱或 PID。</summary>
+public sealed record ReclaimRequest(string? Process, bool AllMatching, bool Execute, TimeSpan Observe)
+{
+    public IReadOnlyList<string> Exclude { get; init; } = [];
+    public bool All => Process is null;
+}
 
 public sealed record ReclaimOutcome(
     ExitCode Code,
@@ -13,7 +18,7 @@ public sealed record ReclaimOutcome(
     IReadOnlyList<string> Warnings);
 
 /// <summary>
-/// 縮減指定程序的工作集。這是原型唯一會影響其他程序的功能。
+/// 縮減指定程序或全部程序的工作集。這是原型唯一會影響其他程序的功能。
 /// 不變條件：沒有 Execute 就不會呼叫 EmptyWorkingSet；受保護程序永遠不會被開啟。
 /// </summary>
 public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, CooldownStore cooldown, Action<TimeSpan, CancellationToken> wait, string mutexName = @"Local\devmem-reclaim")
@@ -22,45 +27,48 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
 
     public ReclaimOutcome Run(ReclaimRequest request, CancellationToken cancellation)
     {
-        var matches = Resolve(request);
-        return request.Execute ? Execute(request, matches, cancellation) : Preview(matches);
+        var snapshot = processes.Snapshot();
+        var plan = new Plan(
+            request.Process is { } process ? Resolve(process, request.AllMatching, snapshot.Processes) : snapshot.Processes,
+            snapshot.TakenAt,
+            processes.ForegroundPid(),
+            request.Exclude);
+        return request.Execute ? Execute(request, plan, cancellation) : Preview(request, plan);
     }
 
-    private IReadOnlyList<ProcessSample> Resolve(ReclaimRequest request)
-    {
-        var all = processes.Snapshot();
-        IReadOnlyList<ProcessSample> matches;
-        if (int.TryParse(request.Process, out var pid))
-        {
-            matches = all.Where(p => p.Pid == pid).ToList();
-        }
-        else
-        {
-            var name = request.Process.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? request.Process[..^4] : request.Process;
-            matches = all.Where(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
-        }
+    private sealed record Plan(IReadOnlyList<ProcessSample> Matches, DateTimeOffset TakenAt, int Foreground, IReadOnlyList<string> Exclude);
 
-        if (matches.Count == 0) throw new DevmemException(ExitCode.TargetNotResolved, $"找不到程序：{request.Process}");
-        if (matches.Count > 1 && !request.AllMatching)
+    private static bool Matches(ProcessSample process, string selector)
+    {
+        if (int.TryParse(selector, out var pid)) return process.Pid == pid;
+        var name = selector.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? selector[..^4] : selector;
+        return process.Name.Equals(name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static IReadOnlyList<ProcessSample> Resolve(string selector, bool allMatching, IReadOnlyList<ProcessSample> all)
+    {
+        var matches = all.Where(p => Matches(p, selector)).ToList();
+
+        if (matches.Count == 0) throw new DevmemException(ExitCode.TargetNotResolved, $"找不到程序：{selector}");
+        if (matches.Count > 1 && !allMatching)
         {
             throw new DevmemException(ExitCode.TargetNotResolved,
-                $"「{request.Process}」對應 {matches.Count} 個程序（PID {string.Join("、", matches.Select(m => m.Pid))}）；請改用 PID，或加上 --all-matching");
+                $"「{selector}」對應 {matches.Count} 個程序（PID {string.Join("、", matches.Select(m => m.Pid))}）；請改用 PID，或加上 --all-matching");
         }
         if (matches.All(m => ProtectedProcesses.Contains(m.Pid, m.Name)))
         {
-            throw new DevmemException(ExitCode.TargetProtected, $"受保護的程序不能回收：{request.Process}");
+            throw new DevmemException(ExitCode.TargetProtected, $"受保護的程序不能回收：{selector}");
         }
         return matches;
     }
 
-    private ReclaimOutcome Preview(IReadOnlyList<ProcessSample> matches)
+    private ReclaimOutcome Preview(ReclaimRequest request, Plan plan)
     {
-        var foreground = processes.ForegroundPid();
-        var results = matches.Select(m => Visit(m, foreground, (_, result) => result with { Result = "ready" })).ToList();
-        return new(Summarize(results, "ready"), results, null, [metrics.Read(0)], [], Warnings(results));
+        var results = plan.Matches.Select(m => Visit(m, plan, (_, result) => result with { Result = "ready" })).ToList();
+        return new(Summarize(results, "ready", request.All), results, null, [metrics.Read(0)], [], Warnings(results, plan));
     }
 
-    private ReclaimOutcome Execute(ReclaimRequest request, IReadOnlyList<ProcessSample> matches, CancellationToken cancellation)
+    private ReclaimOutcome Execute(ReclaimRequest request, Plan plan, CancellationToken cancellation)
     {
         using var mutex = new Mutex(false, mutexName);
         var owned = false;
@@ -76,7 +84,7 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
                 owned = true;
             }
             if (!owned) throw new DevmemException(ExitCode.Busy, "另一個 devmem 正在回收");
-            return ExecuteLocked(request, matches, cancellation);
+            return ExecuteLocked(request, plan, cancellation);
         }
         finally
         {
@@ -84,20 +92,24 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
         }
     }
 
-    private ReclaimOutcome ExecuteLocked(ReclaimRequest request, IReadOnlyList<ProcessSample> matches, CancellationToken cancellation)
+    private ReclaimOutcome ExecuteLocked(ReclaimRequest request, Plan plan, CancellationToken cancellation)
     {
+        if (request.All && cooldown.RemainingAll() is { } left)
+        {
+            throw new DevmemException(ExitCode.Busy, $"距離上次全面回收太近，請等 {Math.Ceiling(left.TotalSeconds)} 秒");
+        }
         // 先等一秒，讓執行前的速率欄位有基準。
         if (!TryWait(TimeSpan.FromSeconds(1), cancellation)) throw new DevmemException(ExitCode.Timeout, "尚未執行回收就已逾時或取消");
         var before = metrics.Read(-1);
-        var foreground = processes.ForegroundPid();
+        if (request.All) cooldown.MarkAll();
 
         var timer = Stopwatch.StartNew();
         var results = new List<TargetResult>();
-        foreach (var match in matches)
+        foreach (var match in plan.Matches)
         {
             results.Add(cancellation.IsCancellationRequested
                 ? new TargetResult { Pid = match.Pid, Name = match.Name, Result = "skipped" }
-                : Visit(match, foreground, Reclaim));
+                : Visit(match, plan, (target, result) => Reclaim(target, result, request.All)));
         }
         var duration = timer.Elapsed.TotalMilliseconds;
 
@@ -119,20 +131,21 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
             }
         }
 
-        var warnings = Warnings(results);
+        var warnings = Warnings(results, plan);
         if (interrupted) warnings.Add("逾時或取消：已完成的回收無法撤回，後續觀察不完整");
-        var code = interrupted ? ExitCode.Timeout : Summarize(results, "ok");
+        var code = interrupted ? ExitCode.Timeout : Summarize(results, "ok", request.All);
         // 沒有任何回收時，差值只是系統自然波動，不列出以免被誤讀成效果。
         IReadOnlyList<ReclaimDelta> deltas = reclaimed ? samples.Skip(1).Select(s => Delta(before, s)).ToList() : [];
         return new(code, results, Math.Round(duration, 2), samples, deltas, warnings);
     }
 
-    private TargetResult Reclaim(IProcessTarget target, TargetResult result)
+    private TargetResult Reclaim(IProcessTarget target, TargetResult result, bool all)
     {
-        if (cooldown.Remaining(result.Pid, target.StartedAt) is not null) return result with { Result = "cooldown" };
+        var left = all ? cooldown.RemainingOwn(result.Pid, target.StartedAt) : cooldown.Remaining(result.Pid, target.StartedAt);
+        if (left is not null) return result with { Result = "cooldown" };
 
-        // 先記錄再執行：若寫不進紀錄就不回收，否則冷卻保護會失效。
-        cooldown.Mark(result.Pid, target.StartedAt);
+        // 先記錄再執行：若寫不進紀錄就不回收，否則冷卻保護會失效。全面回收已在開始前記錄。
+        if (!all) cooldown.Mark(result.Pid, target.StartedAt);
         var error = target.EmptyWorkingSet();
         var after = target.ReadMemory();
         return result with
@@ -144,10 +157,11 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
         };
     }
 
-    private TargetResult Visit(ProcessSample match, int foreground, Func<IProcessTarget, TargetResult, TargetResult> action)
+    private TargetResult Visit(ProcessSample match, Plan plan, Func<IProcessTarget, TargetResult, TargetResult> action)
     {
-        var result = new TargetResult { Pid = match.Pid, Name = match.Name, Result = "protected", Foreground = match.Pid == foreground };
+        var result = new TargetResult { Pid = match.Pid, Name = match.Name, Result = "protected", Foreground = match.Pid == plan.Foreground, WorkingSetBeforeBytes = (ulong)match.WorkingSetBytes };
         if (ProtectedProcesses.Contains(match.Pid, match.Name)) return result;
+        if (plan.Exclude.Any(e => Matches(match, e))) return result with { Result = "excluded" };
 
         var (target, error) = processes.Open(match.Pid);
         if (target is null)
@@ -166,21 +180,24 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
 
         using (target)
         {
-            // 列舉後 PID 可能已換人。程序開啟期間 PID 不會被重用，因此在這裡核對即可避免處理錯對象。
-            if (!string.Equals(target.ImageName, match.Name, StringComparison.OrdinalIgnoreCase)) return result with { Result = "exited" };
+            // 列舉後 PID 可能已換人：列舉之後才啟動的就不是原本的程序。
+            // 不用檔名核對，因為程式自動更新時會把執行中的檔案改名。
+            if (target.StartedAt > plan.TakenAt) return result with { Result = "exited" };
             var memory = target.ReadMemory();
             return action(target, result with
             {
                 StartedAt = target.StartedAt.ToLocalTime(),
-                WorkingSetBeforeBytes = memory?.WorkingSet,
+                WorkingSetBeforeBytes = memory?.WorkingSet ?? result.WorkingSetBeforeBytes,
                 PrivateBeforeBytes = memory?.Private,
             });
         }
     }
 
-    private static ExitCode Summarize(IReadOnlyList<TargetResult> results, string success)
+    private static ExitCode Summarize(IReadOnlyList<TargetResult> results, string success, bool all)
     {
-        var attempted = results.Where(r => r.Result != "protected").ToList();
+        var attempted = results.Where(r => r.Result is not ("protected" or "excluded")).ToList();
+        // 全面回收一定會遇到無權處理或剛結束的程序，不算失敗；處理不到的數量另外在警告中說明。
+        if (all && attempted.Any(r => r.Result == success) && !attempted.Any(r => r.Result == "failed")) return ExitCode.Success;
         if (attempted.All(r => r.Result == success)) return ExitCode.Success;
         if (attempted.Any(r => r.Result == success)) return ExitCode.PartialSuccess;
         if (attempted.Any(r => r.Result == "accessDenied")) return ExitCode.ElevationRequired;
@@ -189,9 +206,12 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
         return ExitCode.InternalError;
     }
 
-    private static List<string> Warnings(IReadOnlyList<TargetResult> results)
+    private static List<string> Warnings(IReadOnlyList<TargetResult> results, Plan plan)
     {
         var warnings = new List<string>();
+        // 排除名稱打錯時，使用者以為受保護的程式其實會被回收，必須提醒。
+        foreach (var unused in plan.Exclude.Where(e => !plan.Matches.Any(m => Matches(m, e)))) warnings.Add($"--exclude 沒有對應到任何程序：{unused}");
+        if (results.Count(r => r.Result == "accessDenied") is > 0 and var denied) warnings.Add($"有 {denied} 個程序因權限不足無法處理");
         if (results.Any(r => r.Foreground)) warnings.Add("目標包含前景程序，回收後可能短暫卡頓");
         if (results.Any(r => r.Result == "protected")) warnings.Add("已略過受保護的程序");
         return warnings;

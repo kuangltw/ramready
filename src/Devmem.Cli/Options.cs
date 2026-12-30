@@ -6,14 +6,14 @@ namespace Devmem.Cli;
 /// <summary>各指令只接受自己的選項；打錯字必須報錯，不能默默忽略而改變行為。</summary>
 public sealed class Options
 {
-    private static readonly HashSet<string> Flags = ["--json", "--dry-run", "--execute", "--all-matching"];
+    private static readonly HashSet<string> Flags = ["--json", "--dry-run", "--execute", "--all-matching", "--all", "--details"];
 
     private static readonly Dictionary<string, string[]> Allowed = new()
     {
         ["status"] = ["--json", "--top"],
         ["check"] = ["--json", "--min-available", "--min-commit-headroom"],
         ["record"] = ["--json", "--duration", "--interval", "--out", "--process"],
-        ["reclaim"] = ["--json", "--mechanism", "--process", "--all-matching", "--dry-run", "--execute", "--observe", "--timeout"],
+        ["reclaim"] = ["--json", "--mechanism", "--process", "--all", "--exclude", "--details", "--all-matching", "--dry-run", "--execute", "--observe", "--timeout"],
     };
 
     private readonly Dictionary<string, string> _values = [];
