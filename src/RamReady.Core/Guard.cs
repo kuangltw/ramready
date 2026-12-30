@@ -18,7 +18,7 @@ public static class ProtectedProcesses
 
 /// <summary>
 /// 記錄每個程序上次回收的時間，跨執行保留，避免代理短時間重複回收。
-/// 只能在持有執行鎖時呼叫。
+/// 寫入只能在持有執行鎖時進行；讀取可以不持有鎖。
 /// </summary>
 public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider clock)
 {
@@ -75,21 +75,44 @@ public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider c
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".tmp";
         File.WriteAllText(temporary, JsonSerializer.Serialize(entries, RamReadyJson.Default.DictionaryStringDateTimeOffset));
-        File.Move(temporary, path, overwrite: true);
+        Retry(() =>
+        {
+            File.Move(temporary, path, overwrite: true);
+            return true;
+        });
     }
 
     private bool TryLoad(out Dictionary<string, DateTimeOffset> entries)
     {
         entries = [];
-        if (!File.Exists(path)) return true;
         try
         {
-            entries = JsonSerializer.Deserialize(File.ReadAllText(path), RamReadyJson.Default.DictionaryStringDateTimeOffset) ?? [];
+            entries = JsonSerializer.Deserialize(Retry(() => File.ReadAllText(path)), RamReadyJson.Default.DictionaryStringDateTimeOffset) ?? [];
+            return true;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
             return true;
         }
         catch (JsonException)
         {
             return false;
+        }
+    }
+
+    // prepare 會在沒有執行鎖時讀取，可能剛好遇到另一個代理正在替換檔案；稍等重試即可。
+    private static T Retry<T>(Func<T> action)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return action();
+            }
+            catch (Exception e) when (attempt < 20 && e is (IOException or UnauthorizedAccessException) and not (FileNotFoundException or DirectoryNotFoundException))
+            {
+                Thread.Sleep(10);
+            }
         }
     }
 }

@@ -25,7 +25,7 @@ People can use it too: `ramready` on its own trims everything at once. In one re
 
 ## Install
 
-Download the zip from [Releases](https://github.com/kuangltw/ramready/releases), unzip it, and run `ramready.exe`. Nothing else is needed.
+Download the zip from [Releases](https://github.com/kuangltw/ramready/releases), unzip it, and add that folder to your user `PATH` so that agents can find `ramready`. Nothing else is needed.
 
 The file is not code-signed, so Windows may show an "unknown publisher" warning. Every release is built by GitHub Actions from the tagged source. You can check that yourself:
 
@@ -45,20 +45,27 @@ Before a memory-heavy job (full test suite, build, simulation, local model, many
   If it still fails, tell the user which programs use the most memory (they are in the output).
 - Exit 4: do not start. Reclaiming cannot help; ask the user to close programs.
 - Other codes: report the message. Do not retry in a loop, and do not close programs you did not start.
+- Never run `ramready` without arguments to explore it: that trims every program at once. Use `ramready --help`.
 ```
 
-Or let the shell decide: `ramready prepare && dotnet test`
+Or let the shell decide:
+
+```bash
+ramready prepare && dotnet test                              # Bash, PowerShell 7
+ramready prepare; if ($LASTEXITCODE -eq 0) { dotnet test }   # Windows PowerShell 5.1
+```
 
 ### How `prepare` decides
 
-It looks once, at the moment it is called:
+It looks once, at the moment it is called. The first row that matches applies:
 
 | Situation | What happens | Exit code |
 |---|---|---|
+| Committed memory is at 95% of its limit or more | Not trimmed, because it would not help | 4 |
 | Memory use is below the threshold | Nothing is trimmed | 0 |
-| At or above it | Trims **once**, waits up to 60 s, looks again | 0 or 3 |
+| Another agent trimmed within the last minute | Waits up to 60 s for the effect | 0 or 3 |
 | Memory was trimmed in the last 10 minutes | Not repeated; only reports | 3 |
-| Committed memory is almost used up | Not trimmed, because it would not help | 4 |
+| Otherwise | Trims **once**, waits up to 60 s, looks again | 0 or 3 |
 
 Nothing keeps running afterwards, so it cannot trim over and over in the background. It does not reserve memory either: two jobs that pass the check together can still fill the RAM.
 
@@ -74,7 +81,7 @@ ramready status --top 10         # current memory use
 
 ### Settings
 
-Optional file `%LOCALAPPDATA%\ramready\config.json`. Command-line options win over it. A mistake in the file is reported, never ignored.
+Optional file `%LOCALAPPDATA%\ramready\config.json`. `--max-load` wins over it, and `--exclude` adds to it. A mistake in the file is reported, never ignored.
 
 ```json
 {
@@ -131,7 +138,7 @@ In scripts, rely on exit codes and the JSON fields `code`, `reason` and `result`
 
 ## Build
 
-Needs the .NET 10 SDK.
+Needs the exact .NET SDK version in [`global.json`](global.json), so that every build uses the same packages.
 
 ```powershell
 dotnet build

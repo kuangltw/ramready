@@ -21,6 +21,7 @@ public class CliTests
     [InlineData("check", "--min-available", "16")]
     [InlineData("check", "--min-available")]
     [InlineData("reclaim", "--mechanism", "process-ws")]
+    [InlineData("record", "--out", "")]
     [InlineData("reclaim")]
     [InlineData("reclaim", "--all", "--process", "x")]
     [InlineData("reclaim", "--all", "--all-matching")]
@@ -73,6 +74,13 @@ public class CliTests
         var output = new StringWriter();
         Assert.Equal(0, App.Run(["--version"], output, new StringWriter(), default));
         Assert.Matches(@"^\d+\.\d+\.\d+\s*$", output.ToString());
+    }
+
+    [Fact]
+    public void 命令列的排除會加到設定檔而不是取代()
+    {
+        Assert.Equal(["game", "Code"], App.MergeExclude(["game"], "Code, GAME"));
+        Assert.Equal(["game"], App.MergeExclude(["game"], null));
     }
 
     [Fact]

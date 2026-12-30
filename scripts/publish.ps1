@@ -9,10 +9,11 @@ foreach ($folder in $out, $dist) {
     if (Test-Path $folder) { throw "$folder already exists; remove it first" }
 }
 
-# The native compiler package is not in the lock files, so that building and testing do not
-# download it. Its version follows the SDK version in global.json.
+# The native compiler package is not in the committed lock files, so that building and testing do
+# not download it. Its version follows the SDK version in global.json. A separate lock file is used,
+# because NuGet refuses to restore with locking off while packages.lock.json exists (NU1005).
 dotnet publish "$root/src/RamReady.Cli" -c Release -r win-x64 -o $out `
-    -p:PublishAot=true -p:RestorePackagesWithLockFile=false "-p:Version=$Version"
+    -p:PublishAot=true -p:NuGetLockFilePath=obj/publish.lock.json "-p:Version=$Version"
 if ($LASTEXITCODE) { throw "publish failed: $LASTEXITCODE" }
 
 # Only commands that change nothing. JSON in particular can break in a native build.

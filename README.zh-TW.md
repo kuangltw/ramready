@@ -25,7 +25,7 @@
 
 ## 安裝
 
-從 [Releases](https://github.com/kuangltw/ramready/releases) 下載 zip，解壓縮後執行 `ramready.exe`，不需要另外安裝其他東西。
+從 [Releases](https://github.com/kuangltw/ramready/releases) 下載 zip，解壓縮後把該資料夾加入使用者的 `PATH`，代理才找得到 `ramready`。不需要另外安裝其他東西。
 
 檔案沒有程式碼簽章，Windows 可能會顯示「不明發行者」警告。每個版本都由 GitHub Actions 從標籤對應的原始碼編譯，可以自行驗證：
 
@@ -45,20 +45,27 @@ gh attestation verify ramready-0.1.0-win-x64.zip --repo kuangltw/ramready
   占用最多（輸出中有列出）。
 - 結束代碼 4：不要開始。回收沒有幫助，請使用者關閉程式。
 - 其他代碼：回報訊息。不要反覆重試，也不要關閉不是自己啟動的程式。
+- 不要為了查看用法而執行沒有參數的 `ramready`，那會立即全面回收；請用 `ramready --help`。
 ```
 
-也可以直接交給 shell 判斷：`ramready prepare && dotnet test`
+也可以直接交給 shell 判斷：
+
+```bash
+ramready prepare && dotnet test                              # Bash、PowerShell 7
+ramready prepare; if ($LASTEXITCODE -eq 0) { dotnet test }   # Windows PowerShell 5.1
+```
 
 ### `prepare` 怎麼判斷
 
-只在呼叫的當下檢查一次：
+只在呼叫的當下檢查一次，由上而下以第一個符合的為準：
 
 | 情況 | 處理 | 結束代碼 |
 |---|---|---|
+| 認可記憶體達上限的 95% | 不回收，因為沒有幫助 | 4 |
 | 使用率低於門檻 | 不回收 | 0 |
-| 達到門檻 | 回收**一次**，最多等 60 秒再檢查 | 0 或 3 |
+| 別的代理 1 分鐘內剛回收過 | 最多等 60 秒看效果 | 0 或 3 |
 | 10 分鐘內回收過 | 不重複，只回報 | 3 |
-| 認可記憶體快用完 | 不回收，因為沒有幫助 | 4 |
+| 其他情況 | 回收**一次**，最多等 60 秒再檢查 | 0 或 3 |
 
 結束後不會留下任何背景程式，所以不會反覆觸發。它也不會保留記憶體：兩個工作同時通過檢查後，仍可能一起把 RAM 用滿。
 
@@ -74,7 +81,7 @@ ramready status --top 10         # 目前的記憶體用量
 
 ### 設定
 
-可選用的設定檔 `%LOCALAPPDATA%\ramready\config.json`。命令列選項優先；內容有誤時會報錯，不會忽略。
+可選用的設定檔 `%LOCALAPPDATA%\ramready\config.json`。`--max-load` 優先於設定檔，`--exclude` 則會加到設定檔的清單；內容有誤時會報錯，不會忽略。
 
 ```json
 {
@@ -131,7 +138,7 @@ ramready status --top 10         # 目前的記憶體用量
 
 ## 建置
 
-需要 .NET 10 SDK。
+需要 [`global.json`](global.json) 指定的 .NET SDK 版本，讓每次建置都使用相同的套件。
 
 ```powershell
 dotnet build

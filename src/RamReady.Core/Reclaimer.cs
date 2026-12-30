@@ -72,8 +72,9 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
 
     private ReclaimOutcome Execute(ReclaimRequest request, Plan plan, CancellationToken cancellation)
     {
-        using var mutex = new Mutex(false, mutexName);
+        using var mutex = OpenMutex();
         var owned = false;
+        Trimmed trimmed;
         try
         {
             try
@@ -86,15 +87,32 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
                 owned = true;
             }
             if (!owned) throw new RamReadyException(ExitCode.Busy, T("Another ramready is already reclaiming", "另一個 ramready 正在回收"));
-            return ExecuteLocked(request, plan, cancellation);
+            trimmed = Trim(request, plan, cancellation);
         }
         finally
         {
             if (owned) mutex.ReleaseMutex();
         }
+        // 觀察只是讀取，不佔用鎖，否則別的代理要白等數十秒。
+        return Observe(request, plan, trimmed, cancellation);
     }
 
-    private ReclaimOutcome ExecuteLocked(ReclaimRequest request, Plan plan, CancellationToken cancellation)
+    private Mutex OpenMutex()
+    {
+        try
+        {
+            return new Mutex(false, mutexName);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // 以系統管理員執行的 ramready 建立的鎖，一般權限無法開啟；鎖存在就表示它正在執行。
+            throw new RamReadyException(ExitCode.Busy, T("Another ramready is already reclaiming", "另一個 ramready 正在回收"));
+        }
+    }
+
+    private sealed record Trimmed(MemorySample Before, MemorySample After, IReadOnlyList<TargetResult> Results, double DurationMs);
+
+    private Trimmed Trim(ReclaimRequest request, Plan plan, CancellationToken cancellation)
     {
         if (request.All && cooldown.RemainingAll() is { } left)
         {
@@ -114,8 +132,13 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
                 : Visit(match, plan, (target, result) => Reclaim(target, result, request.All)));
         }
         var duration = timer.Elapsed.TotalMilliseconds;
+        return new(before, metrics.Read(0), results, duration);
+    }
 
-        var samples = new List<MemorySample> { before, metrics.Read(0) };
+    private ReclaimOutcome Observe(ReclaimRequest request, Plan plan, Trimmed trimmed, CancellationToken cancellation)
+    {
+        var (before, results) = (trimmed.Before, trimmed.Results);
+        var samples = new List<MemorySample> { before, trimmed.After };
         var interrupted = results.Any(r => r.Result == "skipped");
         var reclaimed = results.Any(r => r.Result == "ok");
         if (reclaimed)
@@ -138,7 +161,7 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
         var code = interrupted ? ExitCode.Timeout : Summarize(results, "ok", request.All);
         // 沒有任何回收時，差值只是系統自然波動，不列出以免被誤讀成效果。
         IReadOnlyList<ReclaimDelta> deltas = reclaimed ? samples.Skip(1).Select(s => Delta(before, s)).ToList() : [];
-        return new(code, results, Math.Round(duration, 2), samples, deltas, warnings);
+        return new(code, results, Math.Round(trimmed.DurationMs, 2), samples, deltas, warnings);
     }
 
     private TargetResult Reclaim(IProcessTarget target, TargetResult result, bool all)

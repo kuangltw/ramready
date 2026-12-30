@@ -150,6 +150,26 @@ public sealed class ReclaimerTests : IDisposable
     }
 
     [Fact]
+    public void 觀察期間不佔用鎖()
+    {
+        _processes.Add(10, "game");
+        var free = false;
+        new Reclaimer(_processes, new FakeMetrics(), new CooldownStore(StorePath, TimeSpan.FromSeconds(120), _clock), (d, _) =>
+        {
+            if (d.TotalSeconds < 10) return;
+            // Mutex 可由同一執行緒重複取得，必須換執行緒檢查。
+            var other = new Thread(() =>
+            {
+                using var mutex = new Mutex(false, _mutex);
+                if (free = mutex.WaitOne(0)) mutex.ReleaseMutex();
+            });
+            other.Start();
+            other.Join();
+        }, _mutex).Run(new("game", false, true, TimeSpan.FromSeconds(10)), default);
+        Assert.True(free);
+    }
+
+    [Fact]
     public void 權限不足與部分成功有不同代碼()
     {
         _processes.Add(10, "game");

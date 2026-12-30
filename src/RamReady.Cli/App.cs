@@ -52,8 +52,9 @@ public static class App
         {
             result = Fail(frame, e.Code, e.Message);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        catch (Exception e)
         {
+            // 代理只看結束代碼與 JSON；任何未預期的錯誤都要轉成文件列出的格式，不能直接崩潰。
             result = Fail(frame, ExitCode.InternalError, e.Message);
         }
 
@@ -106,7 +107,9 @@ public static class App
     {
         var duration = options.Integer("--duration", 300, 1, 86400);
         var interval = options.Integer("--interval", 1, 1, 3600);
-        var path = Path.GetFullPath(options.Required("--out"));
+        var target = options.Required("--out");
+        if (string.IsNullOrWhiteSpace(target)) throw Options.Invalid(T("--out needs a file name", "--out 需要檔案名稱"));
+        var path = Path.GetFullPath(target);
         var process = options.Text("--process");
         if (process?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true) process = process[..^4];
 
@@ -164,9 +167,15 @@ public static class App
 
     private static IReadOnlyList<string> Excluded(Options options)
     {
-        if (options.Text("--exclude") is not { } text) return Settings.Load(Settings.DefaultPath).Exclude;
-        var names = text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return names.Length > 0 ? names : throw Options.Invalid(T("--exclude names no process", "--exclude 沒有指定任何程序"));
+        // 先讀設定檔：有誤時一定要報錯，而且設定檔的保護不能因為命令列多排除一個程式就失效。
+        return MergeExclude(Settings.Load(Settings.DefaultPath).Exclude, options.Text("--exclude"));
+    }
+
+    public static IReadOnlyList<string> MergeExclude(IReadOnlyList<string> configured, string? option)
+    {
+        if (option is null) return configured;
+        var names = option.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return names.Length > 0 ? [.. configured.Union(names, StringComparer.OrdinalIgnoreCase)] : throw Options.Invalid(T("--exclude names no process", "--exclude 沒有指定任何程序"));
     }
 
     private static CooldownStore Cooldown() => new(CooldownStore.DefaultPath, TimeSpan.FromSeconds(120), TimeProvider.System);
