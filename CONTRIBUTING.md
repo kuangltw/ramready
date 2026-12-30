@@ -31,6 +31,7 @@ Code comments are in Traditional Chinese for now; English comments are fine in n
 
 ## Releasing (maintainers)
 
-1. Update `<Version>` in `Directory.Build.props` and `CHANGELOG.md`.
-2. Push a tag such as `v0.1.0`. GitHub Actions tests, builds and creates a **draft** release.
-3. Try the zip, then publish the draft by hand.
+1. Update the SDK in `global.json` to the newest 10.0.4xx, run `dotnet restore --force-evaluate`, and commit the lock files. The released exe contains the .NET runtime, so this is how it gets security fixes.
+2. Update `<Version>` in `Directory.Build.props` and `CHANGELOG.md`.
+3. Push a tag such as `v0.1.0`. GitHub Actions tests, builds and creates a **draft** release.
+4. Try the zip, then publish the draft by hand.

@@ -99,7 +99,7 @@ ramready status --top 10         # 目前的記憶體用量
 |---|---|
 | `check --min-available 16GB --min-commit-headroom 8GB` | 只判斷夠不夠，不做任何變更 |
 | `record --duration 300 --out run.jsonl --process game` | 每秒記錄一次到檔案 |
-| `reclaim --all`／`reclaim --process <PID 或名稱>` | 預覽；加 `--execute` 才回收，`--observe 60` 可觀察後續變化 |
+| `reclaim --all`／`reclaim --process <PID 或名稱>` | 預覽；加 `--execute` 才回收，`--observe 60` 可觀察後續變化（期間其他程式的變化也會計入） |
 
 任何指令都能加 `--json`；全面回收時加 `--details` 會列出每個程序。
 

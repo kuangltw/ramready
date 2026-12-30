@@ -157,14 +157,9 @@ public sealed class ReclaimerTests : IDisposable
         new Reclaimer(_processes, new FakeMetrics(), new CooldownStore(StorePath, TimeSpan.FromSeconds(120), _clock), (d, _) =>
         {
             if (d.TotalSeconds < 10) return;
-            // Mutex 可由同一執行緒重複取得，必須換執行緒檢查。
-            var other = new Thread(() =>
-            {
-                using var mutex = new Mutex(false, _mutex);
-                if (free = mutex.WaitOne(0)) mutex.ReleaseMutex();
-            });
-            other.Start();
-            other.Join();
+            // 不只要放開，連 handle 都要關閉，具名鎖才會消失。
+            free = !Mutex.TryOpenExisting(_mutex, out var existing);
+            existing?.Dispose();
         }, _mutex).Run(new("game", false, true, TimeSpan.FromSeconds(10)), default);
         Assert.True(free);
     }

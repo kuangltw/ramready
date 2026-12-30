@@ -99,7 +99,7 @@ The first two apply to `prepare`; `exclude` applies whenever every process is tr
 |---|---|
 | `check --min-available 16GB --min-commit-headroom 8GB` | Pass or fail, changes nothing |
 | `record --duration 300 --out run.jsonl --process game` | One sample per second to a file |
-| `reclaim --all` / `reclaim --process <PID or name>` | Preview; add `--execute` to trim, `--observe 60` to watch the effect |
+| `reclaim --all` / `reclaim --process <PID or name>` | Preview; add `--execute` to trim, `--observe 60` to watch the effect (changes made by other programs meanwhile are included) |
 
 Add `--json` to any command, and `--details` to list each process when trimming all of them.
 

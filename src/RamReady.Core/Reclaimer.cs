@@ -72,9 +72,15 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
 
     private ReclaimOutcome Execute(ReclaimRequest request, Plan plan, CancellationToken cancellation)
     {
+        // 觀察只是讀取，不佔用鎖，否則別的代理要白等數十秒。
+        return Observe(request, plan, TrimExclusively(request, plan, cancellation), cancellation);
+    }
+
+    // 離開時連 handle 一起關閉：以系統管理員建立的鎖只要還存在，一般權限就會誤以為正在回收。
+    private Trimmed TrimExclusively(ReclaimRequest request, Plan plan, CancellationToken cancellation)
+    {
         using var mutex = OpenMutex();
         var owned = false;
-        Trimmed trimmed;
         try
         {
             try
@@ -87,14 +93,12 @@ public sealed class Reclaimer(IProcessAccess processes, IMetricsReader metrics, 
                 owned = true;
             }
             if (!owned) throw new RamReadyException(ExitCode.Busy, T("Another ramready is already reclaiming", "另一個 ramready 正在回收"));
-            trimmed = Trim(request, plan, cancellation);
+            return Trim(request, plan, cancellation);
         }
         finally
         {
             if (owned) mutex.ReleaseMutex();
         }
-        // 觀察只是讀取，不佔用鎖，否則別的代理要白等數十秒。
-        return Observe(request, plan, trimmed, cancellation);
     }
 
     private Mutex OpenMutex()
