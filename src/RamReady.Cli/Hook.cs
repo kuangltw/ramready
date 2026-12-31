@@ -25,21 +25,40 @@ public static partial class Hook
           |(?:cargo|go|dotnet)(?:\.exe)?(?:\s+\+\w+)?\s+(?:test|build)
           |dotnet(?:\.exe)?\s+publish
           |node(?:\.exe)?\s+--test
-          |(?:mvnw?|gradlew?)(?:\.(?:cmd|bat))?(?:\s+[^\s;&|]+){0,6}?\s+(?:[\w:-]*:)?(?:test|build|package|verify|install|assemble)
+          |(?:mvnw?|gradlew?)(?:\.(?:cmd|bat))?(?:[^\S\n]+[^\s;&|]+){0,6}?[^\S\n]+(?:[\w:-]*:)?(?:test|build|package|verify|install|assemble)
           |docker(?:\.exe)?(?:\s+-[\w-]+(?:[=\s][^\s;&|]+)?){0,5}\s+(?:compose(?:\s+-[\w-]+(?:[=\s][^\s;&|]+)?){0,5}\s+)?(?:up|build)
           |ollama(?:\.exe)?\s+run)(?![\w.])
         """, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace, 1000)]
     private static partial Regex Heavy();
 
     // 只有會依結果決定是否繼續的寫法才算檢查過；用分號直接接下去等於沒檢查。
-    [GeneratedRegex("""\bramready(?:\.exe)?\s+prepare\b[^;&|\n]*(?:&&|\|\||;\s*if\b[^\n]*(?:LASTEXITCODE|\$\?))""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    [GeneratedRegex("""\bramready(?:\.exe)?\s+prepare\b(?:\d?>&\d|[^;&|\n])*(?:&&|\|\|\s*exit\b|;\s*if\b[^\n]*(?:LASTEXITCODE|\$\?))""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
     private static partial Regex Prepares();
 
-    [GeneratedRegex("""(?<shell>\s-(?:l?c|Command)\s+)?(?<start>(?:^|[;&|(){\n])\s*)?(?:"(?<text>(?>(?:[^"\\]|\\.)*))"|'(?<text>[^']*)')""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    [GeneratedRegex("""(?<shell>\b(?:(?:bash|sh|zsh|pwsh|powershell)(?:\.exe)?(?:\s+-\w+(?:\s+\w+)?){0,4}?\s+-(?:l?c|Command)|cmd(?:\.exe)?\s+/c)\s+)?(?<start>(?:^|[;&|(){\n])\s*)?(?:"(?<text>(?>(?:[^"\\]|\\.)*))"|'(?<text>[^']*)')""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
     private static partial Regex Quoted();
 
-    // 引號裡通常是文字（提交訊息、搜尋字串），不是指令；例外是開頭的程式路徑，以及交給 shell 執行的內容。
-    private static string Plain(string command) => Quoted().Replace(command, match =>
+    [GeneratedRegex("""<<-?[ \t]*["']?(\w+)""", RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex Heredoc();
+
+    // 逐行處理而不用單一正規表示式，否則很長的指令會花太多時間。找不到結尾時保留原文。
+    private static string WithoutHeredocs(string command)
+    {
+        if (!command.Contains("<<")) return command;
+        var lines = command.Split('\n');
+        var kept = new List<string>();
+        for (var i = 0; i < lines.Length; i++)
+        {
+            kept.Add(lines[i]);
+            if (Heredoc().Match(lines[i]) is not { Success: true } marker) continue;
+            var end = Array.FindIndex(lines, i + 1, line => line.Trim() == marker.Groups[1].Value);
+            if (end > 0) i = end;
+        }
+        return string.Join('\n', kept);
+    }
+
+    // 引號與 heredoc 裡通常是文字（提交訊息、搜尋字串），不是指令；例外是開頭的程式路徑，以及交給 shell 執行的內容。
+    private static string Plain(string command) => Quoted().Replace(WithoutHeredocs(command), match =>
         match.Groups["shell"].Success ? "\n" + match.Groups["text"].Value
         : match.Groups["start"].Success ? match.Groups["start"].Value + match.Groups["text"].Value.Replace(' ', '_')
         : "_");

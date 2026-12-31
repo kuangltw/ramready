@@ -38,6 +38,10 @@ public class HookTests
     [InlineData("powershell -NoProfile -Command 'dotnet test'")]
     [InlineData("NAME=\"a b\" npm test")]
     [InlineData("ramready prepare; dotnet test")]
+    [InlineData("ramready prepare || dotnet test")]
+    [InlineData("cmd /c \"npm test\"")]
+    [InlineData("cat > a.txt <<EOF\nnote\nEOF\nnpm test")]
+    [InlineData("cat <<EOF && npm test\nnote\nEOF")]
     public void 認得吃記憶體的指令(string command) => Assert.True(Hook.IsHeavy(command, []));
 
     [Theory]
@@ -56,6 +60,12 @@ public class HookTests
     [InlineData("grep 'pytest' .")]
     [InlineData("echo \"a; dotnet test\"")]
     [InlineData("docker ps")]
+    [InlineData("grep -c \"npm test\" a.log")]
+    [InlineData("ramready prepare 2>&1 && dotnet test")]
+    [InlineData("ramready prepare || exit 1; dotnet test")]
+    [InlineData("./gradlew --stop\ngit add build")]
+    [InlineData("git commit -F - <<'EOF'\nnpm test passes\nEOF")]
+    [InlineData("git commit -m \"$(cat <<'EOF'\nsay \"hi\"\n\nnpm test passes\nEOF\n)\"")]
     [InlineData("dotnet --version")]
     public void 其他指令不檢查(string command) => Assert.False(Hook.IsHeavy(command, []));
 
@@ -146,8 +156,11 @@ public class HookTests
     [Fact]
     public void 很長的指令不會拖慢()
     {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        foreach (var part in new[] { "a=b ", "/", "; a/", " ", "\n", "(", "gradle a ", "docker -a ", "\"", "\\\"", "'", "npm --a b " }) Hook.IsHeavy(string.Concat(Enumerable.Repeat(part, 5000)), []);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), clock.Elapsed.ToString());
+        foreach (var part in new[] { "a=b ", "/", "; a/", " ", "\n", "(", "gradle a ", "docker -a ", "\"", "\\\"", "'", "npm --a b ", "<<a\n", "bash -a b " }) 
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Hook.IsHeavy(string.Concat(Enumerable.Repeat(part, 5000)), []);
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), $"{part} {clock.Elapsed}");
+        }
     }
 }

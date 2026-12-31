@@ -32,10 +32,13 @@ if ($LASTEXITCODE -or $reply) { throw 'ramready hook is wrong' }
 # The blocking answer is JSON as well. This needs a settings file, so only do it on a build machine.
 if ($env:CI) {
     $config = Join-Path $env:LOCALAPPDATA 'ramready/config.json'
+    if (Test-Path $config) { throw "$config already exists" }
     New-Item -ItemType Directory -Force (Split-Path $config) | Out-Null
-    '{"maxLoadPercent":1}' | Set-Content $config
-    $reply = '{"tool_input":{"command":"dotnet test"}}' | & $exe hook | ConvertFrom-Json
-    Remove-Item $config
+    try {
+        '{"maxLoadPercent":1}' | Set-Content $config
+        $reply = '{"tool_input":{"command":"dotnet test"}}' | & $exe hook | ConvertFrom-Json
+    }
+    finally { Remove-Item $config }
     if ($reply.hookSpecificOutput.permissionDecision -ne 'deny') { throw 'ramready hook does not block' }
 }
 

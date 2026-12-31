@@ -73,13 +73,23 @@ public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider c
         entries[entry] = now;
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(entries, RamReadyJson.Default.DictionaryStringDateTimeOffset));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(entries, RamReadyJson.Default.DictionaryStringDateTimeOffset);
+        // 直接覆寫，不用暫存檔替換：Windows 在有人開著舊檔時會拒絕替換，一直有人讀取就永遠寫不進去。
+        // 寫到一半被讀到時，內容不是完整的 JSON，讀取端會重試。
         Retry(() =>
         {
-            File.Move(temporary, path, overwrite: true);
+            using var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+            file.Write(bytes);
+            file.SetLength(bytes.Length);
             return true;
         });
+    }
+
+    // 允許讀取期間寫入，否則一直有人在讀時，寫入會等不到機會而失敗。
+    private string Read()
+    {
+        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd();
     }
 
     private bool TryLoad(out Dictionary<string, DateTimeOffset> entries)
@@ -87,7 +97,7 @@ public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider c
         entries = [];
         try
         {
-            entries = JsonSerializer.Deserialize(Retry(() => File.ReadAllText(path)), RamReadyJson.Default.DictionaryStringDateTimeOffset) ?? [];
+            entries = Retry(() => JsonSerializer.Deserialize(Read(), RamReadyJson.Default.DictionaryStringDateTimeOffset)) ?? [];
             return true;
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
@@ -100,7 +110,7 @@ public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider c
         }
     }
 
-    // prepare 會在沒有執行鎖時讀取，可能剛好遇到另一個代理正在替換檔案；稍等重試即可。
+    // prepare 會在沒有執行鎖時讀取，可能剛好遇到另一個代理正在寫入；稍等重試即可。
     private static T Retry<T>(Func<T> action)
     {
         for (var attempt = 1; ; attempt++)
@@ -109,7 +119,7 @@ public sealed class CooldownStore(string path, TimeSpan cooldown, TimeProvider c
             {
                 return action();
             }
-            catch (Exception e) when (attempt < 20 && e is (IOException or UnauthorizedAccessException) and not (FileNotFoundException or DirectoryNotFoundException))
+            catch (Exception e) when (attempt < 20 && e is (IOException or UnauthorizedAccessException or JsonException) and not (FileNotFoundException or DirectoryNotFoundException))
             {
                 Thread.Sleep(10);
             }
