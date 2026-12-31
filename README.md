@@ -35,11 +35,15 @@ gh attestation verify ramready-0.1.0-win-x64.zip --repo kuangltw/ramready
 
 ## For AI agents
 
-There are two ways. In our own use, agents that only had the written instructions could see them and still never ran the command, so we suggest the hook.
+There are two ways. We suggest the hook: the program does the checking, so nothing is added to the agent's context until it has something to say. In our own use, agents that only had the skill installed could see it and never used it.
 
 ### Enforced by a hook (Claude Code, Codex)
 
-The program checks before each test or build, so you do not need to write any rules. Needs version 0.2.0 or later. Add this to `~/.claude/settings.json` for Claude Code, or `~/.codex/hooks.json` for Codex, which also asks you to trust it once through `/hooks`. Inside WSL, use `ramready.exe hook`.
+The program checks before each test or build, so you do not need to add any rules to `AGENTS.md` or `CLAUDE.md`.
+
+> **Check `ramready --version` first: it must be 0.2.0 or later.** Older versions do not know `hook` and return 2, which makes the agent block every shell command.
+
+Add this to `~/.claude/settings.json` for Claude Code, or `~/.codex/hooks.json` for Codex, which also asks you to trust it once through `/hooks`. Inside WSL, use `ramready.exe hook`.
 
 ```json
 {
@@ -125,7 +129,7 @@ Optional file `%LOCALAPPDATA%\ramready\config.json`. `--max-load` wins over it, 
 }
 ```
 
-The first two apply to `prepare` and the hook; `exclude` applies whenever every process is trimmed. `hookMode` is `enforce`, `remind` or `off`. `hookCommands` adds to the commands the hook checks: a command that contains one of these texts counts as heavy. Changes take effect at once. Set `RAMREADY_LANG` to `en` or `zh` to choose the message language.
+The first two apply to `prepare` and the hook; `exclude` applies whenever every process is trimmed. `hookMode` is `enforce`, `remind` or `off`. `hookCommands` adds to the commands the hook checks: a command that contains one of these texts counts as heavy. Changes take effect at once. Version 0.1.0 rejects the two hook settings, so remove them if you go back to it. Set `RAMREADY_LANG` to `en` or `zh` to choose the message language.
 
 ### Advanced
 

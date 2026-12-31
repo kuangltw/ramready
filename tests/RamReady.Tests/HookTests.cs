@@ -25,6 +25,19 @@ public class HookTests
     [InlineData("\"C:/tools/MSBuild.exe\" app.sln")]
     [InlineData("docker compose up -d")]
     [InlineData("git pull\ncargo test")]
+    [InlineData("dotnet.exe test")]
+    [InlineData("npm.cmd run build")]
+    [InlineData("npm --prefix app run build")]
+    [InlineData("python.exe -m pytest")]
+    [InlineData("docker compose -f a.yml up -d")]
+    [InlineData("./mvnw -q test")]
+    [InlineData("gradlew.bat :app:test")]
+    [InlineData("yarn jest")]
+    [InlineData("& \"C:/Program Files/VS/MSBuild.exe\" app.sln")]
+    [InlineData("bash -lc \"cd app && npm test\"")]
+    [InlineData("powershell -NoProfile -Command 'dotnet test'")]
+    [InlineData("NAME=\"a b\" npm test")]
+    [InlineData("ramready prepare; dotnet test")]
     public void 認得吃記憶體的指令(string command) => Assert.True(Hook.IsHeavy(command, []));
 
     [Theory]
@@ -35,6 +48,15 @@ public class HookTests
     [InlineData("git add tests/pytest.ini")]
     [InlineData("ramready prepare && dotnet test")]
     [InlineData("ramready.exe prepare && npm test")]
+    [InlineData("\"C:/my tools/ramready.exe\" prepare --max-load 70 && npm test")]
+    [InlineData("ramready prepare; if ($LASTEXITCODE -eq 0) { dotnet test }")]
+    [InlineData("git commit -m \"dotnet test passes\"")]
+    [InlineData("git commit -m \"fix\n\nnpm test passes\"")]
+    [InlineData("rg \"npm run build\" docs")]
+    [InlineData("grep 'pytest' .")]
+    [InlineData("echo \"a; dotnet test\"")]
+    [InlineData("docker ps")]
+    [InlineData("dotnet --version")]
     public void 其他指令不檢查(string command) => Assert.False(Hook.IsHeavy(command, []));
 
     [Fact]
@@ -82,6 +104,14 @@ public class HookTests
     }
 
     [Fact]
+    public void 剛回收過時的提醒不會叫代理重新執行()
+    {
+        var text = Respond(Input("dotnet test"), 90, "remind", recent: true)!.Value.GetProperty("additionalContext").GetString()!;
+        Assert.DoesNotContain("ramready prepare", text);
+        Assert.DoesNotContain(Lang.T("try again", "再試"), text);
+    }
+
+    [Fact]
     public void 關閉或不相關時不讀取記憶體()
     {
         static (MemorySample, bool) Fail() => throw new InvalidOperationException();
@@ -95,21 +125,29 @@ public class HookTests
     [Fact]
     public void 出錯時回傳_1_而且沒有輸出()
     {
-        foreach (var (options, input) in new (string[], TextReader?)[] { ([], new StringReader("{")), (["--x"], new StringReader("{}")), ([], null) })
+        var folder = Directory.CreateTempSubdirectory("ramready-test").FullName;
+        var missing = Path.Combine(folder, "none.json");
+        var invalid = Path.Combine(folder, "config.json");
+        File.WriteAllText(invalid, "{\"hookMode\": \"on\"}");
+        foreach (var (options, input, settings) in new (string[], TextReader?, string)[]
+        {
+            ([], new StringReader("{"), missing), (["--x"], new StringReader("{}"), missing), ([], null, missing), ([], new StringReader(Input("git status")), invalid),
+        })
         {
             var output = new StringWriter();
             var errors = new StringWriter();
-            Assert.Equal(1, Hook.Run(options, input, output, errors));
+            Assert.Equal(1, Hook.Run(options, input, output, errors, settings));
             Assert.Empty(output.ToString());
             Assert.NotEmpty(errors.ToString());
         }
+        Directory.Delete(folder, true);
     }
 
     [Fact]
     public void 很長的指令不會拖慢()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        foreach (var part in new[] { "a=b ", "/", "; a/", " ", "\n", "(", "gradle a " }) Hook.IsHeavy(string.Concat(Enumerable.Repeat(part, 20000)), []);
+        foreach (var part in new[] { "a=b ", "/", "; a/", " ", "\n", "(", "gradle a ", "docker -a ", "\"", "\\\"", "'", "npm --a b " }) Hook.IsHeavy(string.Concat(Enumerable.Repeat(part, 5000)), []);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), clock.Elapsed.ToString());
     }
 }

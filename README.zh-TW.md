@@ -35,11 +35,15 @@ gh attestation verify ramready-0.1.0-win-x64.zip --repo kuangltw/ramready
 
 ## 給 AI 代理
 
-有兩種做法。我們自己使用時，只有文字說明的代理看得到規定，卻從來沒有執行，所以建議用 Hook。
+有兩種做法，建議用 Hook：由程式檢查，平常不佔用代理的上下文，有事才出現訊息。我們自己使用時，只安裝 Skill 的代理看得到它，卻從來沒有使用。
 
 ### 用 Hook 強制（Claude Code、Codex）
 
-每次測試或建置前由程式檢查，不必另外寫規定。需要 0.2.0 以上版本。Claude Code 加到 `~/.claude/settings.json`；Codex 加到 `~/.codex/hooks.json`，並用 `/hooks` 信任一次。在 WSL 內請用 `ramready.exe hook`。
+每次測試或建置前由程式檢查，不必在 `AGENTS.md` 或 `CLAUDE.md` 加規則。
+
+> **請先用 `ramready --version` 確認是 0.2.0 以上。** 舊版不認得 `hook`，會回傳 2，代理的所有 shell 指令都會被擋下。
+
+Claude Code 加到 `~/.claude/settings.json`；Codex 加到 `~/.codex/hooks.json`，並用 `/hooks` 信任一次。在 WSL 內請用 `ramready.exe hook`。
 
 ```json
 {
@@ -125,7 +129,7 @@ ramready status --top 10         # 目前的記憶體用量
 }
 ```
 
-前兩項影響 `prepare` 與 Hook，`exclude` 影響所有全面回收。`hookMode` 可填 `enforce`、`remind` 或 `off`。`hookCommands` 增加 Hook 要檢查的指令，指令包含其中任何文字就算。修改後立即生效。訊息語言可用環境變數 `RAMREADY_LANG`（`en` 或 `zh`）指定。
+前兩項影響 `prepare` 與 Hook，`exclude` 影響所有全面回收。`hookMode` 可填 `enforce`、`remind` 或 `off`。`hookCommands` 增加 Hook 要檢查的指令，指令包含其中任何文字就算。修改後立即生效。0.1.0 不接受這兩個 Hook 設定，換回舊版時要先移除。訊息語言可用環境變數 `RAMREADY_LANG`（`en` 或 `zh`）指定。
 
 ### 進階指令
 

@@ -29,6 +29,16 @@ if (-not $preview.dryRun -or $preview.summary.results.ready.processes -le 0) { t
 $reply = '{"tool_input":{"command":"git status"}}' | & $exe hook
 if ($LASTEXITCODE -or $reply) { throw 'ramready hook is wrong' }
 
+# The blocking answer is JSON as well. This needs a settings file, so only do it on a build machine.
+if ($env:CI) {
+    $config = Join-Path $env:LOCALAPPDATA 'ramready/config.json'
+    New-Item -ItemType Directory -Force (Split-Path $config) | Out-Null
+    '{"maxLoadPercent":1}' | Set-Content $config
+    $reply = '{"tool_input":{"command":"dotnet test"}}' | & $exe hook | ConvertFrom-Json
+    Remove-Item $config
+    if ($reply.hookSpecificOutput.permissionDecision -ne 'deny') { throw 'ramready hook does not block' }
+}
+
 New-Item -ItemType Directory $dist | Out-Null
 $zip = Join-Path $dist "ramready-$Version-win-x64.zip"
 Compress-Archive -DestinationPath $zip -Path $exe, "$root/LICENSE", "$root/THIRD-PARTY-NOTICES.md", "$root/README.md", "$root/README.zh-TW.md"

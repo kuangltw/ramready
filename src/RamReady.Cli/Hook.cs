@@ -15,28 +15,42 @@ namespace RamReady.Cli;
 /// </remarks>
 public static partial class Hook
 {
-    // 只認指令位置上的名稱，搜尋或讀取同名檔案不算。
+    // 只認指令位置上的名稱，搜尋或讀取同名檔案不算。引號已先由 Plain 處理。
     [GeneratedRegex("""
-        (?:^|[;&|(\n"']|\s--\s|\b(?:npx|uv\ run|python3?\ -m|timeout\ \d+[ms]?)\s)[^\S\n]*
-        (?:\w+=\S*\s+){0,5}(?:[^\s"';&|]{0,200}[\\/])?
-        (?:pytest|vitest|jest|ctest|msbuild|playwright\s+test
-          |(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|e2e|build)
-          |(?:cargo|go|dotnet)\s+(?:test|build)|dotnet\s+publish|node\s+--test
-          |(?:mvn|gradle|gradlew)(?:\.cmd|\.bat)?\s+(?:[\w:-]+\s+){0,5}(?:test|build|package|verify|install)
-          |docker\s+(?:compose\s+)?(?:up|build)|ollama\s+run)(?:\.exe)?(?![\w.])
+        (?:^|[;&|(){\n]|\s--\s|\b(?:npx|bunx|uv\ run|poetry\ run|sudo|time|timeout\ \d+[ms]?|python3?(?:\.exe)?\s+(?:-\w+\s+){0,3}-m)\s)[^\S\n]*
+        (?:\w+=\S*\s+){0,5}(?:[^\s;&|]{0,200}[\\/])?
+        (?:(?:pytest|vitest|jest|ctest|msbuild)(?:\.(?:exe|cmd|bat))?
+          |playwright(?:\.cmd)?\s+test
+          |(?:npm|pnpm|yarn|bun)(?:\.(?:exe|cmd))?(?:\s+-[\w-]+(?:[=\s][^\s;&|]+)?){0,5}\s+(?:run\s+)?(?:test|e2e|build|jest|vitest)
+          |(?:cargo|go|dotnet)(?:\.exe)?(?:\s+\+\w+)?\s+(?:test|build)
+          |dotnet(?:\.exe)?\s+publish
+          |node(?:\.exe)?\s+--test
+          |(?:mvnw?|gradlew?)(?:\.(?:cmd|bat))?(?:\s+[^\s;&|]+){0,6}?\s+(?:[\w:-]*:)?(?:test|build|package|verify|install|assemble)
+          |docker(?:\.exe)?(?:\s+-[\w-]+(?:[=\s][^\s;&|]+)?){0,5}\s+(?:compose(?:\s+-[\w-]+(?:[=\s][^\s;&|]+)?){0,5}\s+)?(?:up|build)
+          |ollama(?:\.exe)?\s+run)(?![\w.])
         """, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace, 1000)]
     private static partial Regex Heavy();
 
-    [GeneratedRegex("""\bramready(?:\.exe)?["']?\s+prepare\b""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    // 只有會依結果決定是否繼續的寫法才算檢查過；用分號直接接下去等於沒檢查。
+    [GeneratedRegex("""\bramready(?:\.exe)?\s+prepare\b[^;&|\n]*(?:&&|\|\||;\s*if\b[^\n]*(?:LASTEXITCODE|\$\?))""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
     private static partial Regex Prepares();
 
-    public static int Run(string[] options, TextReader? input, TextWriter output, TextWriter errors)
+    [GeneratedRegex("""(?<shell>\s-(?:l?c|Command)\s+)?(?<start>(?:^|[;&|(){\n])\s*)?(?:"(?<text>(?>(?:[^"\\]|\\.)*))"|'(?<text>[^']*)')""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex Quoted();
+
+    // 引號裡通常是文字（提交訊息、搜尋字串），不是指令；例外是開頭的程式路徑，以及交給 shell 執行的內容。
+    private static string Plain(string command) => Quoted().Replace(command, match =>
+        match.Groups["shell"].Success ? "\n" + match.Groups["text"].Value
+        : match.Groups["start"].Success ? match.Groups["start"].Value + match.Groups["text"].Value.Replace(' ', '_')
+        : "_");
+
+    public static int Run(string[] options, TextReader? input, TextWriter output, TextWriter errors, string? settingsPath = null)
     {
         try
         {
             if (options.Length > 0) throw Options.Invalid(T("hook takes no options; use the settings file", "hook 沒有選項，請用設定檔"));
             if (input is null) throw Options.Invalid(T("hook is called by an AI agent, which sends the command on standard input", "hook 由 AI 代理呼叫，從標準輸入接收指令"));
-            var settings = Settings.Load(Settings.DefaultPath);
+            var settings = Settings.Load(settingsPath ?? Settings.DefaultPath);
             var reply = Respond(input.ReadToEnd(), settings, () =>
             {
                 using var metrics = new MetricsReader();
@@ -77,9 +91,12 @@ public static partial class Hook
         return new JsonObject { ["hookSpecificOutput"] = result }.ToJsonString();
     }
 
-    public static bool IsHeavy(string command, IReadOnlyList<string> extra) =>
-        !Prepares().IsMatch(command)
-        && (Heavy().IsMatch(command) || extra.Any(text => command.Contains(text, StringComparison.OrdinalIgnoreCase)));
+    public static bool IsHeavy(string command, IReadOnlyList<string> extra)
+    {
+        var plain = Plain(command);
+        return !Prepares().IsMatch(plain)
+            && (Heavy().IsMatch(plain) || extra.Any(text => command.Contains(text, StringComparison.OrdinalIgnoreCase)));
+    }
 
     private static string? Command(string raw)
     {
@@ -99,10 +116,13 @@ public static partial class Hook
                 "認可記憶體快用完了，回收沒有幫助。請使用者關閉一些程式；不要關閉不是自己啟動的程式。");
         if (sample.LoadPercent < maxLoad) return null;
         var use = T($"Memory use is {sample.LoadPercent}% (limit {maxLoad}%). ", $"記憶體使用率 {sample.LoadPercent}%（上限 {maxLoad}%）。");
-        return use + (recentlyReclaimed
+        // 只提醒時指令已經在執行，不能叫代理再執行一次。
+        return use + (recentlyReclaimed && !enforce
+            ? T("It was reclaimed a moment ago, so do not reclaim again. Do not start more heavy jobs until running ones finish, and tell the user if it stays full.",
+                "剛剛已經回收過，不要再回收。執行中的工作完成前，不要再開始其他吃記憶體的工作；一直太滿就告訴使用者。")
+            : recentlyReclaimed
             ? T("It was reclaimed a moment ago, so do not reclaim again. Wait for running jobs to finish or run fewer in parallel, then try again. If it stays full, tell the user, who can close programs or change hookMode in the ramready settings.",
                 "剛剛已經回收過，不要再回收。等執行中的工作完成，或減少同時執行的工作後再試。仍然太滿就告訴使用者，由使用者關閉程式，或調整 ramready 設定的 hookMode。")
-            // 只提醒時指令已經在執行，不能叫代理再執行一次。
             : !enforce ? T("Before the next heavy job, run `ramready prepare` (`ramready.exe prepare` in WSL) and start only if its exit code is 0.",
                 "下一個吃記憶體的工作開始前，請先執行 `ramready prepare`（WSL 用 `ramready.exe prepare`），結束代碼 0 才開始。")
             : T("First run `ramready prepare` on its own (`ramready.exe prepare` in WSL) and allow it 2 minutes. Exit code 0: run the original command right away. Any other code: do not start it; follow the message.",
