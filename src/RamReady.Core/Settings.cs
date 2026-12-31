@@ -18,6 +18,14 @@ public sealed record Settings
     /// <summary>全面回收時保留的程序名稱或 PID。</summary>
     public IReadOnlyList<string> Exclude { get; set; } = [];
 
+    public const string HookEnforce = "enforce", HookRemind = "remind", HookOff = "off";
+
+    /// <summary>ramready hook 的行為：太滿時擋下指令、只提醒，或完全不檢查。</summary>
+    public string HookMode { get; set; } = HookEnforce;
+
+    /// <summary>額外視為吃記憶體的指令；指令包含其中任何文字就檢查。</summary>
+    public IReadOnlyList<string> HookCommands { get; set; } = [];
+
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ramready", "config.json");
 
@@ -31,6 +39,8 @@ public sealed record Settings
             if (settings.MaxLoadPercent is < 1 or > 99) throw new JsonException(T("maxLoadPercent must be from 1 to 99", "maxLoadPercent 必須是 1 到 99"));
             if (settings.ReclaimIntervalMinutes is < 2 or > 1440) throw new JsonException(T("reclaimIntervalMinutes must be from 2 to 1440", "reclaimIntervalMinutes 必須是 2 到 1440"));
             if (settings.Exclude is null || settings.Exclude.Any(string.IsNullOrWhiteSpace)) throw new JsonException(T("exclude must be a list of process names", "exclude 必須是程序名稱的清單"));
+            if (settings.HookMode is not (HookEnforce or HookRemind or HookOff)) throw new JsonException(T("hookMode must be enforce, remind or off", "hookMode 必須是 enforce、remind 或 off"));
+            if (settings.HookCommands is null || settings.HookCommands.Any(string.IsNullOrWhiteSpace)) throw new JsonException(T("hookCommands must be a list of texts", "hookCommands 必須是文字清單"));
             return settings;
         }
         catch (JsonException e)

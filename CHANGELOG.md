@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+- `ramready hook`: a PreToolUse hook for Claude Code and Codex that checks memory before tests and builds.
+- Settings `hookMode` (`enforce`, `remind` or `off`) and `hookCommands`.
+
 ## 0.1.0 (2026-12-30)
 
 First version.

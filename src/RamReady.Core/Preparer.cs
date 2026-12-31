@@ -12,11 +12,13 @@ public sealed class Preparer(IMetricsReader metrics, Func<TimeSpan, bool> reclai
     private const int PollSeconds = 5;
     private const int BusyRetries = 15;
 
+    public static bool CommitExhausted(MemorySample sample) => sample.CommitBytes >= sample.CommitLimitBytes / 100 * 95;
+
     public (ExitCode Code, PrepareInfo Info, MemorySample Sample) Run(int maxLoad, TimeSpan interval, CancellationToken cancellation)
     {
         var sample = metrics.Read(0);
         // 認可空間用盡時，縮減工作集沒有幫助，只會多搬一次資料。
-        if (sample.CommitBytes >= sample.CommitLimitBytes / 100 * 95) return Result(ExitCode.InsufficientCommit, false, "commitExhausted");
+        if (CommitExhausted(sample)) return Result(ExitCode.InsufficientCommit, false, "commitExhausted");
         if (sample.LoadPercent < maxLoad) return Result(ExitCode.Success, false, "belowThreshold");
 
         // 別的代理剛做完全面回收時，效果還在增加，等它即可，不需要再做一次。

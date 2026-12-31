@@ -138,6 +138,14 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal((70, 10, 0), (partial.MaxLoadPercent, partial.ReclaimIntervalMinutes, partial.Exclude.Count));
     }
 
+    [Fact]
+    public void Hook_預設強制而且可以關閉()
+    {
+        Assert.Equal("enforce", Load(null).HookMode);
+        Assert.Equal("off", Load("""{"hookMode": "off"}""").HookMode);
+        Assert.Equal(["simulate.sh"], Load("""{"hookCommands": ["simulate.sh"]}""").HookCommands);
+    }
+
     [Theory]
     [InlineData("{")]
     [InlineData("null")]
@@ -147,6 +155,9 @@ public sealed class SettingsTests : IDisposable
     [InlineData("""{"reclaimIntervalMinutes": 1}""")]
     [InlineData("""{"exclude": null}""")]
     [InlineData("""{"exclude": [""]}""")]
+    [InlineData("""{"hookMode": "on"}""")]
+    [InlineData("""{"hookMode": null}""")]
+    [InlineData("""{"hookCommands": [""]}""")]
     public void 內容有誤時報錯(string json) =>
         Assert.Equal(ExitCode.InvalidArguments, Assert.Throws<RamReadyException>(() => Load(json)).Code);
 

@@ -6,6 +6,11 @@ var encoding = Console.OutputEncoding;
 Console.OutputEncoding = new UTF8Encoding(false);
 try
 {
+    if (args is ["hook", .. var options])
+    {
+        using var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+        return Hook.Run(options, Console.IsInputRedirected ? input : null, Console.Out, Console.Error);
+    }
     using var interrupt = new CancellationTokenSource();
     Console.CancelKeyPress += (_, e) =>
     {

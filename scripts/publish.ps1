@@ -25,6 +25,10 @@ if ($status.samples[0].totalBytes -le 0 -or $status.samples[0].processes.Count -
 $preview = & $exe --dry-run --json | ConvertFrom-Json
 if (-not $preview.dryRun -or $preview.summary.results.ready.processes -le 0) { throw 'ramready --dry-run is wrong' }
 
+# An unrelated command must pass through the hook without output.
+$reply = '{"tool_input":{"command":"git status"}}' | & $exe hook
+if ($LASTEXITCODE -or $reply) { throw 'ramready hook is wrong' }
+
 New-Item -ItemType Directory $dist | Out-Null
 $zip = Join-Path $dist "ramready-$Version-win-x64.zip"
 Compress-Archive -DestinationPath $zip -Path $exe, "$root/LICENSE", "$root/THIRD-PARTY-NOTICES.md", "$root/README.md", "$root/README.zh-TW.md"

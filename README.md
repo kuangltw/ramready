@@ -35,6 +35,38 @@ gh attestation verify ramready-0.1.0-win-x64.zip --repo kuangltw/ramready
 
 ## For AI agents
 
+There are two ways. In our own use, agents that only had the written instructions could see them and still never ran the command, so we suggest the hook.
+
+### Enforced by a hook (Claude Code, Codex)
+
+The program checks before each test or build, so you do not need to write any rules. Needs version 0.2.0 or later. Add this to `~/.claude/settings.json` for Claude Code, or `~/.codex/hooks.json` for Codex, which also asks you to trust it once through `/hooks`. Inside WSL, use `ramready.exe hook`.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash|PowerShell", "hooks": [{ "type": "command", "command": "ramready hook", "timeout": 30 }] }
+    ]
+  }
+}
+```
+
+You choose how strict it is with `hookMode` in the [settings](#settings):
+
+| `hookMode` | When memory use is at the threshold or above |
+|---|---|
+| `enforce` (default) | The command is blocked, and the agent is told to run `ramready prepare` or to wait |
+| `remind` | The command runs, and the agent only gets a reminder |
+| `off` | Nothing is checked |
+
+- It recognises common test and build commands, such as `dotnet test`, `npm run build`, `pytest`, `cargo test`, `gradle build` and `docker compose up`. Add your own scripts with `hookCommands`.
+- Other commands pass through without a memory check.
+- It is a resource check, not a security feature: it goes by the text of the command, and if the hook itself fails, the command runs.
+- The hook never trims anything by itself.
+- We tested it with Claude Code. The Codex setup follows its documentation and uses the same format; please open an issue if it does not work for you.
+
+### By written instructions (any agent)
+
 Paste this into `AGENTS.md` or `CLAUDE.md`, or copy [`skills/ramready`](skills/ramready/SKILL.md) into your agent's skills folder:
 
 ```markdown
@@ -87,11 +119,13 @@ Optional file `%LOCALAPPDATA%\ramready\config.json`. `--max-load` wins over it, 
 {
   "maxLoadPercent": 80,
   "reclaimIntervalMinutes": 10,
-  "exclude": []
+  "exclude": [],
+  "hookMode": "enforce",
+  "hookCommands": ["run-simulation.sh"]
 }
 ```
 
-The first two apply to `prepare`; `exclude` applies whenever every process is trimmed. Set `RAMREADY_LANG` to `en` or `zh` to choose the message language.
+The first two apply to `prepare` and the hook; `exclude` applies whenever every process is trimmed. `hookMode` is `enforce`, `remind` or `off`. `hookCommands` adds to the commands the hook checks: a command that contains one of these texts counts as heavy. Changes take effect at once. Set `RAMREADY_LANG` to `en` or `zh` to choose the message language.
 
 ### Advanced
 
@@ -133,6 +167,8 @@ Some online games have strict rules about third-party tools. Check them, or use 
 | 10 | Not supported |
 | 11 | Partly done |
 | 20 | Internal error |
+
+`ramready hook` is different: it always returns 0, or 1 if it failed, because agents treat 2 as "block".
 
 In scripts, rely on exit codes and the JSON fields `code`, `reason` and `result`, not on message text. Within schema version 1, fields are only added. Sizes are in bytes. Top-level fields that do not apply are left out; a value that could not be read is `null`.
 

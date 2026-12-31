@@ -35,6 +35,38 @@ gh attestation verify ramready-0.1.0-win-x64.zip --repo kuangltw/ramready
 
 ## 給 AI 代理
 
+有兩種做法。我們自己使用時，只有文字說明的代理看得到規定，卻從來沒有執行，所以建議用 Hook。
+
+### 用 Hook 強制（Claude Code、Codex）
+
+每次測試或建置前由程式檢查，不必另外寫規定。需要 0.2.0 以上版本。Claude Code 加到 `~/.claude/settings.json`；Codex 加到 `~/.codex/hooks.json`，並用 `/hooks` 信任一次。在 WSL 內請用 `ramready.exe hook`。
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash|PowerShell", "hooks": [{ "type": "command", "command": "ramready hook", "timeout": 30 }] }
+    ]
+  }
+}
+```
+
+要多嚴格由您決定，用[設定](#設定)的 `hookMode` 選擇：
+
+| `hookMode` | 使用率達到門檻時 |
+|---|---|
+| `enforce`（預設） | 擋下指令，要求代理執行 `ramready prepare` 或等待 |
+| `remind` | 照常執行，只提醒代理 |
+| `off` | 完全不檢查 |
+
+- 認得常見的測試與建置指令，例如 `dotnet test`、`npm run build`、`pytest`、`cargo test`、`gradle build`、`docker compose up`。自己的腳本可用 `hookCommands` 加入。
+- 其他指令直接放行，不檢查記憶體。
+- 這是資源檢查，不是安全機制：依指令文字判斷，Hook 本身出錯時指令會照常執行。
+- Hook 不會自己回收記憶體。
+- 已用 Claude Code 實測；Codex 依官方文件設定，格式相同，若無法使用請開 issue。
+
+### 用文字說明（任何代理）
+
 把下面這段貼進 `AGENTS.md` 或 `CLAUDE.md`，或把 [`skills/ramready`](skills/ramready/SKILL.md) 複製到代理的 skills 資料夾：
 
 ```markdown
@@ -87,11 +119,13 @@ ramready status --top 10         # 目前的記憶體用量
 {
   "maxLoadPercent": 80,
   "reclaimIntervalMinutes": 10,
-  "exclude": []
+  "exclude": [],
+  "hookMode": "enforce",
+  "hookCommands": ["run-simulation.sh"]
 }
 ```
 
-前兩項只影響 `prepare`，`exclude` 影響所有全面回收。訊息語言可用環境變數 `RAMREADY_LANG`（`en` 或 `zh`）指定。
+前兩項影響 `prepare` 與 Hook，`exclude` 影響所有全面回收。`hookMode` 可填 `enforce`、`remind` 或 `off`。`hookCommands` 增加 Hook 要檢查的指令，指令包含其中任何文字就算。修改後立即生效。訊息語言可用環境變數 `RAMREADY_LANG`（`en` 或 `zh`）指定。
 
 ### 進階指令
 
@@ -133,6 +167,8 @@ ramready status --top 10         # 目前的記憶體用量
 | 10 | 不支援 |
 | 11 | 部分完成 |
 | 20 | 內部錯誤 |
+
+`ramready hook` 例外，只會回傳 0，出錯時回傳 1，因為代理工具把 2 當成「擋下」。
 
 自動化請依結束代碼與 JSON 的 `code`、`reason`、`result` 判斷，不要比對訊息文字。版本 1 的格式只會增加欄位；大小以位元組表示；不適用的外層欄位會省略，讀不到的值為 `null`。
 

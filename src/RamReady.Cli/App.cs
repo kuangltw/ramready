@@ -148,6 +148,7 @@ public static class App
     private static string Help => T("""
         ramready                    Trim every process now
         ramready prepare            Before a heavy job: trim once if memory is too full, then report whether to start
+        ramready hook               Called by Claude Code or Codex: stops heavy commands while memory is too full
         ramready status             Show memory use
         ramready check              Check whether enough memory is available
         ramready record             Write samples to a file
@@ -157,6 +158,7 @@ public static class App
         """, """
         ramready                    立即全面回收
         ramready prepare            執行測試前使用：太滿才回收一次，並回報能不能執行
+        ramready hook               由 Claude Code 或 Codex 呼叫：記憶體太滿時擋下吃記憶體的指令
         ramready status             查看記憶體現況
         ramready check              檢查可用記憶體是否足夠
         ramready record             定時記錄到檔案
